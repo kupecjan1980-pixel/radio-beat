@@ -4,6 +4,8 @@
 
 ## 0.45 — Víc obalu, míň oken
 
+- **0.45.23** (2026-11-29) Probuzení optiky po startu: dvojí stisk SXFI na Sound Blasteru X3 se teď opakuje 5×, mezi nimi 15 s (dřív jen jednou), aby receiver Sony optický signál chytil spolehlivě. Každé kolo je jako dvojí stisk rukou (zapnout, 5 s, vypnout), SXFI tedy skončí tam, kde bylo
+
 - **0.45.22** (2026-11-28) „GitHub nedostupný“ opraveno: kontrola aktualizací se ptala GitHub API, které dovolí jen 60 dotazů za hodinu pro celou domácí síť (všechny počítače a aplikace dohromady); každá běžící kopie se ptala každých 5 minut dvakrát, takže limit docházel. Nejnovější verze se teď zjišťuje přes gitovou adresu GitHubu (bez tohoto limitu) a novější/starší se pozná podle čísla verze; API už jen doplní datum a popis, když je k dispozici. Stejně tak get.sh při ruční instalaci
 
 - **0.45.21** (2026-11-28) Návrat na zvolenou kvalitu: když se přehrávání přepne na záložní stream (např. z AAC 128 na MP3 128), aplikace každých 10 minut zkusí, jestli zvolený stream (AAC 128) zase hraje, a pokud ano, sama se na něj vrátí. Dřív zůstala na záložním až do ručního přepnutí nebo restartu (na DeskMini takhle hrálo MP3 celé dny)

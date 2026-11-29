@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.45.22"
+APP_VERSION = "0.45.23"
 
 import collections
 import ctypes
@@ -2915,9 +2915,24 @@ def x3_press(say, *states: int) -> bool | None:
         x3.close()
 
 
-def x3_double_press(say) -> bool | None:
-    """The startup wake: two presses 5 s apart, like pressing the button twice by hand (over and back)."""
-    return x3_toggle(say, 2, retry_s=90.0)
+SXFI_ROUNDS, SXFI_ROUND_GAP = 5, 15.0  # the startup double press, 5 times, 15 s apart (the user's choice)
+
+
+def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP, stop=lambda: False) -> bool | None:
+    """The startup wake: two presses 5 s apart, like pressing the button twice by hand (over and back); done
+    `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back). stop(): quit."""
+    ok = None
+    for r in range(rounds):
+        if r:
+            time.sleep(gap)
+        if stop():
+            break
+        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}/{rounds}")
+        got = x3_toggle(say, 2, retry_s=90.0 if r == 0 else 15.0)
+        if got is None and r == 0:
+            return None  # no X3
+        ok = got if ok is None else (ok or got)
+    return ok
 
 
 def wake_optical(card: str, sink_name: str, pause_cb, say) -> bool:
@@ -16028,9 +16043,10 @@ class Window(Adw.ApplicationWindow):
         group.add(self.card_row)
         can, what = self.app.optical_state()
         x3_path = x3_port()[0]
-        sxfi = Adw.SwitchRow(title="Po startu stisknout SXFI dvakrát",
+        sxfi = Adw.SwitchRow(title="Po startu stisknout SXFI dvakrát (5×)",
                              subtitle="Jako dvojí stisk tlačítka SXFI na Sound Blasteru X3 rukou (zapnout, 5 s "
-                                      "pauza, zase vypnout): receiver Sony pak znovu chytí optický signál. "
+                                      "pauza, zase vypnout), celkem 5×, mezi nimi 15 s: receiver Sony pak znovu "
+                                      "chytí optický signál. "
                                       + (f"X3 nalezen ({x3_path})" if x3_path else "X3 (jeho ovládací port) nenalezen"),
                              subtitle_lines=0)
         sxfi.set_active(self.app.settings.get("sxfi_wake", True))
@@ -19941,7 +19957,7 @@ class App(Adw.Application):
             self._waking = True
             try:
                 if method == "sxfi":
-                    if x3_double_press(self._say) is None:
+                    if x3_double_press(self._say, stop=lambda: getattr(self, "quitting", False)) is None:
                         self._say("Sound Blaster X3 (jeho ovládací port) nenalezen")
                     return
                 sink = output_sink()
