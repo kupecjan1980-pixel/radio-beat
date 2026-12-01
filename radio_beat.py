@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.45.28"
+APP_VERSION = "0.45.29"
 
 import collections
 import ctypes
@@ -15669,13 +15669,15 @@ class Window(Adw.ApplicationWindow):
         bg.add_overlay(self.cover)
         overlay = Gtk.Overlay(child=bg)
 
-        # Above everything: the station logo at the left, the gear menu and a red close (to the tray) at the
-        # right. No other window buttons: a double click anywhere switches full screen and back.
+        # Above everything: the station logo at the left, the gear menu and a red close at the right. No other
+        # window buttons. In full screen the close only makes it a window, and a double click there does nothing
+        # (the user's parents left full screen by a stray double click, then got lost on the desktop); in a
+        # window the close goes to the tray and a double click brings full screen back.
         header = self.header = Adw.HeaderBar(show_title=False, valign=Gtk.Align.START,
                                              show_start_title_buttons=False, show_end_title_buttons=False)
         header.add_css_class("overlay-header")
-        close = Gtk.Button(icon_name="window-close-symbolic", tooltip_text="Zavřít (hraje dál v oznamovací oblasti)")
-        close.connect("clicked", lambda *_: self.close())
+        close = self.close_btn = Gtk.Button(icon_name="window-close-symbolic", tooltip_text=self.CLOSE_TIP[False])
+        close.connect("clicked", lambda *_: self.unfullscreen() if self.is_fullscreen() else self.close())
         close.add_css_class("close-button")
         # Close and the gear in glass tiles like the dishes below (close in red glass).
         self.head_glass = []
@@ -16444,9 +16446,14 @@ class Window(Adw.ApplicationWindow):
         else:
             self.fullscreen()
 
+    CLOSE_TIP = {True: "Zmenšit do okna (z okna se pak zavírá do oznamovací oblasti; dvojklik v okně: zpět přes "
+                       "celou obrazovku)", False: "Zavřít (hraje dál v oznamovací oblasti)"}
+
     def on_fullscreened(self, *_):
         full = self.is_fullscreen()
         (self.add_css_class if full else self.remove_css_class)("full")
+        if getattr(self, "close_btn", None):
+            self.close_btn.set_tooltip_text(self.CLOSE_TIP[full])
 
     COMPACT_W, COMPACT_H = 1000, 640  # a window smaller than this, not in full screen (KDE's above the tray): compact
 
@@ -18714,8 +18721,8 @@ class Window(Adw.ApplicationWindow):
         ram = sys.getsizeof(cells) + len(cells) * 64  # the lettering map: a set of cells (each a small tuple)
         return f"{what} · teď: {now} · paměť: GPU {mem_text(strips)} (zrcadlené pruhy), RAM {mem_text(ram)} (mapa písma)"
     def on_double(self, _gesture, n, x, y) -> None:
-        if n != 2:
-            return
+        if n != 2 or self.is_fullscreen():
+            return  # full screen is left only by the close button (or F11/Esc), never by a stray double click
         w = self.pick(x, y, Gtk.PickFlags.DEFAULT)
         while w is not None and w is not self:
             if isinstance(w, (Gtk.Button, Gtk.MenuButton, Gtk.Scale, Adw.HeaderBar, ClockView)):
