@@ -4,6 +4,8 @@
 
 ## 0.45 — Víc obalu, míň oken
 
+- **0.45.28** (2026-12-01) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 14 nových písní, alb a kapel z historie dostalo český překlad, 3 překlad nepotřebuje
+
 - **0.45.27** (2026-12-01) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 8 nových písní, alb a kapel z historie dostalo český překlad, 5 překlad nepotřebuje
 
 - **0.45.26** (2026-12-01) Sound Blaster X3: každé kolo dvojího stisku SXFI po startu teď končí se zapnutým SXFI (zelená). Když se jeden stisk nepovedl (chyba USB), další kola převracela špatný stav a karta zůstala vypnutá (bílá/žlutá), dokud se tlačítko nezmáčklo rukou; teď se stav po každém kole zkontroluje a případně vrátí.
