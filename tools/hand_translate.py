@@ -17,6 +17,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BATCH = 120
+EXTRA_DBS = [a for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--db"]  # load_app() resets argv
 PROMPT = """You translate the names of songs, albums and bands for a Czech radio app. The app shows them as
 "Original (Czech)", for example "Boys Don't Cry (Kluci nepláčou)", "Wheel in the Sky (Kolo na nebi)",
 "Thundermother (Matka hromu)".
@@ -45,7 +46,7 @@ def untranslated(rb) -> dict:
     computer's history and the hub's (radio_beat_hub.py on this PC: plays from every computer, the DeskMini
     too), plus any history.db given with --db PATH."""
     dbs = [os.path.join(rb.DATA_DIR, "history.db"), os.path.expanduser("~/.local/share/radio-beat-hub/hub.db")]
-    dbs += [a for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--db"]
+    dbs += EXTRA_DBS
     names = []
     for path in dbs:
         if not os.path.exists(path):
