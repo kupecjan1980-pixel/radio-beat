@@ -41,16 +41,24 @@ def load_app():
 
 
 def untranslated(rb) -> dict:
-    """title_key -> a name as the history has it, for the names with no Czech anywhere yet."""
-    db = sqlite3.connect(os.path.join(rb.DATA_DIR, "history.db"))
+    """title_key -> a name as the history has it, for the names with no Czech anywhere yet. Reads this
+    computer's history and the hub's (radio_beat_hub.py on this PC: plays from every computer, the DeskMini
+    too), plus any history.db given with --db PATH."""
+    dbs = [os.path.join(rb.DATA_DIR, "history.db"), os.path.expanduser("~/.local/share/radio-beat-hub/hub.db")]
+    dbs += [a for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--db"]
     names = []
-    for col in ("artist", "title", "album"):
-        names += [r[0] for r in db.execute(f"SELECT DISTINCT {col} FROM plays WHERE {col} <> ''")]
-    try:
-        for col in ("shown_artist", "shown_title"):
-            names += [r[0] for r in db.execute(f"SELECT DISTINCT {col} FROM names WHERE {col} <> ''")]
-    except sqlite3.Error:
-        pass
+    for path in dbs:
+        if not os.path.exists(path):
+            continue
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        for table, cols in (("plays", ("artist", "title", "album")), ("names", ("shown_artist", "shown_title")),
+                            ("songinfo", ("album", "shown_artist", "shown_title"))):
+            for col in cols:
+                try:
+                    names += [r[0] for r in db.execute(f"SELECT DISTINCT {col} FROM {table} WHERE {col} <> ''")]
+                except sqlite3.Error:
+                    pass
+        db.close()
     got, out = rb.titles_got(), {}
     for n in names:
         k = rb.title_key(n or "")
