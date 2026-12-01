@@ -4,6 +4,8 @@
 
 ## 0.45 — Víc obalu, míň oken
 
+- **0.45.26** (2026-12-01) Sound Blaster X3: každé kolo dvojího stisku SXFI po startu teď končí se zapnutým SXFI (zelená). Když se jeden stisk nepovedl (chyba USB), další kola převracela špatný stav a karta zůstala vypnutá (bílá/žlutá), dokud se tlačítko nezmáčklo rukou; teď se stav po každém kole zkontroluje a případně vrátí.
+
 - **0.45.25** (2026-12-01) Nástroj na denní automatický překlad názvů (tools/hand_translate.py): názvy z historie, které ještě nemají český překlad (DeepL i bezplatná služba vyčerpané), přeloží Claude, přidají se do titles_cs.json a vyjde nová verze. Zapíná se jednou: tools/install-translate-timer.sh (běží denně v 5:00)
 
 - **0.45.24** (2026-12-01) Další ručně přeložené názvy: 468 nových písní, alb a kapel z historie (mj. The Cure: „Boys Don't Cry (Kluci nepláčou)“, „The End of the World (Konec světa)“, „Friday I'm in Love (V pátek jsem zamilovaný)“, „In Between Days (Dny mezi tím)“ a jejich známé písně dopředu, i když ještě nehrály). DeepL má vyčerpaný měsíční limit a bezplatná služba denní, proto se samy nepřeložily

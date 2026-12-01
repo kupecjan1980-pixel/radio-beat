@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.45.25"
+APP_VERSION = "0.45.26"
 
 import collections
 import ctypes
@@ -2932,7 +2932,42 @@ def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP,
         if got is None and r == 0:
             return None  # no X3
         ok = got if ok is None else (ok or got)
+        # Every round must end on SXFI on (1 = green/green, the state that plays). Each press flips what the X3
+        # reports, so one failed write (2026-12-01: [Errno 5] on press 2 of round 3) left it off and the later
+        # rounds flipped off -> on -> off, ending white/yellow until the button was pressed by hand.
+        x3_ensure(say, 1)
     return ok
+
+
+def x3_ensure(say, want: int, tries: int = 4) -> bool:
+    """Make SXFI read `want`, setting it when it doesn't; retried (reopening the port) when the X3 errors."""
+    path, _pid = x3_port()
+    if not path:
+        return False
+    for t in range(tries):
+        if t:
+            time.sleep(3.0)
+        with _X3_LOCK:
+            try:
+                x3 = X3(path)
+            except OSError as e:
+                say(f"Sound Blaster X3: kontrola SXFI: ovládání nejde otevřít ({e})")
+                continue
+            try:
+                now = x3.sxfi()
+                if now == want:
+                    return True
+                say(f"Sound Blaster X3: SXFI je {now if now is not None else '?'}, vracím na {want}")
+                x3.set_sxfi(want)
+                if x3.sxfi() == want:
+                    say(f"Sound Blaster X3: SXFI vráceno na {want}")
+                    return True
+            except OSError as e:
+                say(f"Sound Blaster X3: kontrola SXFI: chyba ovládání ({e})")
+            finally:
+                x3.close()
+    say(f"Sound Blaster X3: SXFI se nepodařilo vrátit na {want}")
+    return False
 
 
 def wake_optical(card: str, sink_name: str, pause_cb, say) -> bool:
