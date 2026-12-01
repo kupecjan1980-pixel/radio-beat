@@ -4,6 +4,8 @@
 
 ## 0.45 — Víc obalu, míň oken
 
+- **0.45.24** (2026-12-01) Další ručně přeložené názvy: 468 nových písní, alb a kapel z historie (mj. The Cure: „Boys Don't Cry (Kluci nepláčou)“, „The End of the World (Konec světa)“, „Friday I'm in Love (V pátek jsem zamilovaný)“, „In Between Days (Dny mezi tím)“ a jejich známé písně dopředu, i když ještě nehrály). DeepL má vyčerpaný měsíční limit a bezplatná služba denní, proto se samy nepřeložily
+
 - **0.45.23** (2026-11-29) Probuzení optiky po startu: dvojí stisk SXFI na Sound Blasteru X3 se teď opakuje 5×, mezi nimi 15 s (dřív jen jednou), aby receiver Sony optický signál chytil spolehlivě. Každé kolo je jako dvojí stisk rukou (zapnout, 5 s, vypnout), SXFI tedy skončí tam, kde bylo
 
 - **0.45.22** (2026-11-28) „GitHub nedostupný“ opraveno: kontrola aktualizací se ptala GitHub API, které dovolí jen 60 dotazů za hodinu pro celou domácí síť (všechny počítače a aplikace dohromady); každá běžící kopie se ptala každých 5 minut dvakrát, takže limit docházel. Nejnovější verze se teď zjišťuje přes gitovou adresu GitHubu (bez tohoto limitu) a novější/starší se pozná podle čísla verze; API už jen doplní datum a popis, když je k dispozici. Stejně tak get.sh při ruční instalaci
