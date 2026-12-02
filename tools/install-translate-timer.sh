@@ -1,6 +1,6 @@
 #!/bin/bash
 # Daily automatic translation of names with no Czech (tools/hand_translate.py: Claude translates, the script
-# merges into titles_cs.json and releases a new version). Runs at 5:00, or at the next start when the PC was off.
+# merges into titles_cs.json and releases a new version). Runs at 7:30, or at the next start when the PC was off.
 #   tools/install-translate-timer.sh          install and enable
 #   tools/install-translate-timer.sh --remove remove it
 #   journalctl --user -u radio-beat-translate what it did
@@ -35,7 +35,7 @@ cat > "$D/radio-beat-translate.timer" <<'EOF'
 Description=Rádio Beat: daily translation of new names
 
 [Timer]
-OnCalendar=*-*-* 05:00
+OnCalendar=*-*-* 07:30
 Persistent=true
 RandomizedDelaySec=10min
 

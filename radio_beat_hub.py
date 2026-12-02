@@ -40,6 +40,7 @@ LOGS_MAX = 40  # computers' logs at most (the oldest dropped)
 LOG_ID = re.compile(r"^(?!\.)[A-Za-z0-9._-]{1,80}$")  # (no leading dot: never .. or a hidden file)
 CLAIM_TTL = 240  # s: a picture being made is that computer's this long (it may have gone: then anyone's again)
 CLAIMS_MAX = 5000
+TR_HOURS = (8, 17)  # Claude translates right away only 8:00-17:00 (the user); the rest: the morning batch
 TR_BATCH, TR_DAY = 20, 400  # names per translation request, names Claude translates a day at most (all apps)
 TR_PROMPT = """You translate the names of songs, albums and bands for a Czech radio app. The app shows them as
 "Original (Czech)", for example "Boys Don't Cry (Kluci nepláčou)", "Wheel in the Sky (Kolo na nebi)",
@@ -295,6 +296,8 @@ class Hub:
         out = self._tr_known(want)
         todo = {k: v for k, v in want.items() if k not in out}
         claude = tr_claude()
+        if not TR_HOURS[0] <= time.localtime().tm_hour < TR_HOURS[1]:
+            return {"cs": out}  # (outside the hours: tools/hand_translate.py's morning run takes them from plays)
         if not todo or not claude:
             return {"cs": out}
         with self.tr_lock:

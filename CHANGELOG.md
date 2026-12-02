@@ -4,6 +4,8 @@
 
 ## 0.46 — Překlad hned
 
+- **0.46.2** (2026-12-02) Okamžitý překlad přes sdílený server jen od 8 do 17 hodin; názvy z ostatních hodin přeloží ranní dávka (teď v 7:30, dřív v 5:00), takže jsou hotové před osmou.
+
 - **0.46.1** (2026-12-02) Překlad hned při začátku písně: jména kapely, písně a alba se pošlou k překladu ve chvíli, kdy píseň začne (i se skrytým oknem), ne až když se zobrazí, a překládání se probudí okamžitě (dřív čekalo až 5 s). Počítač se sdíleným serverem tak má překlad hotový dřív, než ho ostatní počítače zobrazí.
 
 - **0.46.0** (2026-12-02) Název bez češtiny se přeloží hned, jak se objeví na obrazovce: když DeepL i bezplatná služba nestačí, přeloží ho sdílený server (Claude na počítači se serverem) zpravidla do půl minuty a přes server ho dostanou všechny počítače. Ručně doplněno „Red Eyes (Rudé oči)“ a „Spiders from Mars (Pavouci z Marsu)“.
