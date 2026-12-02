@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.45.31"
+APP_VERSION = "0.46.0"
 
 import collections
 import ctypes
@@ -20448,6 +20448,7 @@ class App(Adw.Application):
         queue = self.__dict__.setdefault("_title_queue", [])
         if first:
             queue.insert(0, (key, shown))  # (one on the screen now before the history's)
+            self.__dict__.setdefault("_title_now", set()).add(key)  # (on the screen: the hub may translate it now)
         else:
             queue.append((key, shown))
         if not getattr(self, "_title_worker", None):
@@ -20506,11 +20507,24 @@ class App(Adw.Application):
                 got = False
                 time.sleep(5)
                 continue
+            # Names on the screen while DeepL is out (or there's no key): the hub translates them right away
+            # (Claude on the hub's computer), so they don't wait for the free service or the daily job.
+            now = [q for q in self._title_queue if q[0] in self.__dict__.get("_title_now", ())][:20]
+            if now and (not DEEPL_KEY or time.monotonic() < getattr(self, "_deepl_out", 0)) \
+                    and time.monotonic() >= getattr(self, "_hub_tr_off", 0):
+                if self._hub_translate(now):
+                    continue
             res = None
-            if DEEPL_KEY:
+            if DEEPL_KEY and time.monotonic() < getattr(self, "_deepl_out", 0) and not now:
+                res = None  # (out of its share: not asked again for half an hour)
+            elif DEEPL_KEY:
                 part = self._title_queue[:40]
                 res = deepl_many([g_restored(shown) for _, shown in part])
             if DEEPL_KEY and res is None:
+                if time.monotonic() >= getattr(self, "_deepl_out", 0):
+                    self._deepl_out = time.monotonic() + 1800
+                    if now:
+                        continue  # (the names on the screen go to the hub first)
                 # DeepL can't (the month's share used up - the user: "When One Door Opens" stayed English):
                 # the names that look English go to the free service one by one meanwhile, the rest wait
                 i = next((i for i, (k, _) in enumerate(self._title_queue) if ENGLISH_HINT.search(k)), None)
@@ -20551,6 +20565,38 @@ class App(Adw.Application):
             if got and self.win and len(self._title_queue) % 400 < len(part):  # (now and then while many go)
                 GLib.idle_add(lambda: (self.win.titles_translated(), False)[1])
             time.sleep(1 if DEEPL_KEY else 3)
+
+    def _hub_translate(self, items) -> bool:
+        """The names on the screen [(key, shown)] translated by the hub (radio_beat_hub.py /translate: Claude on its
+        computer) and kept like the service's. False: no hub or it can't (an older one): tried again in 10 min."""
+        for k, _ in items:
+            self._title_now.discard(k)
+        base = self.share._hub_base() if getattr(self, "share", None) else None
+        try:
+            if not base:
+                raise OSError("no hub")
+            body = json.dumps([[k, g_restored(v)] for k, v in items], ensure_ascii=False).encode()
+            ans = json.loads(self.share._hub(base, "/radio-beat/v1/translate", body, timeout=300)).get("cs") or {}
+        except (OSError, ValueError, AttributeError) as e:
+            print(f"názvy: hub nepřeložil ({e})", file=sys.stderr)
+            self._hub_tr_off = time.monotonic() + 600
+            return False
+        done = {k for k, _ in items if isinstance(ans.get(k), str)}
+        got = 0
+        for key, shown in items:
+            cs = ans.get(key)
+            if isinstance(cs, str) and cs.strip() and norm(cs) != norm(key):
+                cs = cs.strip()
+                titles_got()[key] = cs[:1].upper() + cs[1:]
+                got += 1
+            elif key in done:
+                titles_got().setdefault(key, "")  # (needs none: asked once)
+        self._title_queue[:] = [q for q in self._title_queue if q[0] not in done]
+        titles_save({q[0] for q in self._title_queue})
+        print(f"názvy: hub přeložil {got} z {len(items)}", file=sys.stderr)
+        if got and self.win:
+            GLib.idle_add(lambda: (self.win.titles_translated(), False)[1])
+        return bool(done)
 
     def _moon_face_load(self) -> None:
         """(A thread.) The Moon's photos (the near side for its phases and maps, the far side for its map): off

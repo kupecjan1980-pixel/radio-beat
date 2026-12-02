@@ -2,6 +2,10 @@
 
 Číslování jako u Handheld Control: 0.MINOR.PATCH. Každá změna (commit) je nová verze: PATCH o jedna víc; větší novinka zvýší MINOR (PATCH znovu od 0). Starší verze očíslovány zpětně.
 
+## 0.46 — Překlad hned
+
+- **0.46.0** (2026-12-02) Název bez češtiny se přeloží hned, jak se objeví na obrazovce: když DeepL i bezplatná služba nestačí, přeloží ho sdílený server (Claude na počítači se serverem) zpravidla do půl minuty a přes server ho dostanou všechny počítače. Ručně doplněno „Red Eyes (Rudé oči)“ a „Spiders from Mars (Pavouci z Marsu)“.
+
 ## 0.45 — Víc obalu, míň oken
 
 - **0.45.31** (2026-12-02) Probuzení zvuku po startu se už nepřeruší aktualizací: automatická aktualizace počká, až doběhne kontrola zvuku a dvojí stisky SXFI. Ráno se aplikace 7 s po startu aktualizovala a restartovala, nová verze probuzení přeskočila a přijímač mlčel, i když X3 svítila zeleně. Kdyby se aplikace během probuzení přece restartovala, nová ho udělá znovu.

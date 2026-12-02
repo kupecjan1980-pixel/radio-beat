@@ -19,7 +19,9 @@ import http.server
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -38,6 +40,20 @@ LOGS_MAX = 40  # computers' logs at most (the oldest dropped)
 LOG_ID = re.compile(r"^(?!\.)[A-Za-z0-9._-]{1,80}$")  # (no leading dot: never .. or a hidden file)
 CLAIM_TTL = 240  # s: a picture being made is that computer's this long (it may have gone: then anyone's again)
 CLAIMS_MAX = 5000
+TR_BATCH, TR_DAY = 20, 400  # names per translation request, names Claude translates a day at most (all apps)
+TR_PROMPT = """You translate the names of songs, albums and bands for a Czech radio app. The app shows them as
+"Original (Czech)", for example "Boys Don't Cry (Kluci nepláčou)", "Wheel in the Sky (Kolo na nebi)",
+"Thundermother (Matka hromu)".
+
+For every name in the JSON list below give its natural Czech translation, the way a Czech fan would say it.
+Leave out additions like years, "(Live)", "(Remastered)", "- Single", "(Deluxe Edition)" in the Czech.
+Give an empty string "" when a translation makes no sense: people's names (Joe Lynn Turner), names that are
+already Czech or Slovak (also without accents, like "BALADA O SPINAVEJCH FUSEKLICH"), place names, made-up
+words, and names whose Czech would just repeat them (Fenrir, Exodus, Zombie).
+
+Reply with ONLY one JSON object mapping each name exactly as given to its Czech, nothing else.
+
+"""
 RATE = (3000, 600)  # requests per address in this many seconds at most (a first upload sends ~1000 pictures)
 
 
@@ -64,7 +80,10 @@ class Hub:
             CREATE TABLE IF NOT EXISTS titles (seq INTEGER UNIQUE, name TEXT PRIMARY KEY, cs TEXT);
             CREATE TABLE IF NOT EXISTS namesakes (seq INTEGER UNIQUE, name TEXT PRIMARY KEY, v INTEGER,
                                                   tmdb INTEGER, people TEXT);
+            CREATE TABLE IF NOT EXISTS tr_none (name TEXT PRIMARY KEY, at REAL);
         """)
+        self.tr_lock = threading.Lock()  # one Claude at a time
+        self.tr_day = (time.strftime("%Y-%m-%d"), 0)
         self.used = self.db.execute("SELECT COALESCE(SUM(size), 0) FROM files").fetchone()[0]
 
     # --- pictures ---------------------------------------------------------------------------------------------
@@ -261,6 +280,70 @@ class Hub:
                 n += 1
         return n
 
+    # --- a name on an app's screen with no Czech, translated right away (DeepL and the free service used up) ----
+    def translate(self, rows) -> dict:
+        """[[title_key, name as shown], ...] -> {"cs": {title_key: Czech}} ('' = needs none). Known ones from the
+        titles table (or tr_none); the rest asked of Claude (Claude Code on this computer, `claude -p`, no tools)
+        and stored: a Czech goes into titles, so every app gets it with its next round anyway."""
+        want = {}
+        for r in rows if isinstance(rows, list) else []:
+            if (isinstance(r, list) and len(r) == 2 and self._text(r[0], 200, False) and self._text(r[1], 200, False)
+                    and r[0] and r[1] and r[0].isascii() and r[0] == r[0].lower()):
+                want[r[0]] = r[1]
+            if len(want) >= TR_BATCH:
+                break
+        out = self._tr_known(want)
+        todo = {k: v for k, v in want.items() if k not in out}
+        claude = tr_claude()
+        if not todo or not claude:
+            return {"cs": out}
+        with self.tr_lock:
+            out.update(self._tr_known(todo))  # (asked meanwhile by another app)
+            todo = {k: v for k, v in todo.items() if k not in out}
+            day, n = self.tr_day
+            if day != time.strftime("%Y-%m-%d"):
+                day, n = time.strftime("%Y-%m-%d"), 0
+            if not todo or n + len(todo) > TR_DAY:
+                return {"cs": out}
+            self.tr_day = (day, n + len(todo))
+            shown = list(todo.values())
+            try:
+                r = subprocess.run([claude, "-p", "--tools", "", "--no-session-persistence", "--output-format", "text"],
+                                   input=TR_PROMPT + json.dumps(shown, ensure_ascii=False), capture_output=True,
+                                   text=True, timeout=240, cwd="/tmp")
+                m = re.search(r"\{.*\}", r.stdout, re.S)
+                got = json.loads(m.group(0)) if r.returncode == 0 and m else {}
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                print(f"translate: {e}", flush=True)
+                got = {}
+            back = {v: k for k, v in todo.items()}
+            new, none = [], []
+            for name, cs in got.items() if isinstance(got, dict) else []:
+                if name not in back or not isinstance(cs, str) or len(cs) > 300:
+                    continue
+                cs = cs.strip()
+                if re.sub(r"\W+", "", cs.lower()) == re.sub(r"\W+", "", name.lower()):
+                    cs = ""
+                out[back[name]] = cs
+                (new.append([back[name], cs]) if cs else none.append(back[name]))
+            if new:
+                self.put_titles(new)
+            with self.lock, self.db:
+                self.db.executemany("INSERT OR REPLACE INTO tr_none VALUES (?, ?)", [(k, time.time()) for k in none])
+            print(f"translate: {len(shown)} asked, {len(new)} translated, {len(none)} need none", flush=True)
+        return {"cs": out}
+
+    def _tr_known(self, want: dict) -> dict:
+        out = {}
+        with self.lock:
+            for k in want:
+                row = self.db.execute("SELECT cs FROM titles WHERE name = ?", (k,)).fetchone()
+                if row:
+                    out[k] = row[0]
+                elif self.db.execute("SELECT 1 FROM tr_none WHERE name = ?", (k,)).fetchone():
+                    out[k] = ""
+        return out
+
     # --- the name days' famous people (an app's lookup; a newer kind, or one made with TMDB, replaces) ---------
     def get_namesakes(self, since: int) -> dict:
         with self.lock:
@@ -298,6 +381,15 @@ class Hub:
             songs = self.db.execute("SELECT COUNT(*) FROM songinfo").fetchone()[0]
         return {"id": "hub", "hub": 1, "pictures": files, "bytes": self.used, "max_bytes": self.max_bytes,
                 "plays": plays, "songs": songs}
+
+
+def tr_claude() -> str | None:
+    """Claude Code's command here (the hub runs as a systemd user service: its PATH lacks the user's own bins)."""
+    for c in (shutil.which("claude"), os.path.expanduser("~/.local/share/mise/command-wrappers/bin/claude"),
+              os.path.expanduser("~/.local/bin/claude"), os.path.expanduser("~/.claude/local/claude")):
+        if c and os.access(c, os.X_OK):
+            return c
+    return None
 
 
 def serve(hub: Hub, port: int) -> None:
@@ -383,6 +475,14 @@ def serve(hub: Hub, port: int) -> None:
             if not self._allowed():
                 return
             p = self.path
+            if p == "/radio-beat/v1/translate":
+                body = self._body(64 << 10)
+                if body is None:
+                    return
+                try:
+                    return self._json(hub.translate(json.loads(body)))
+                except ValueError:
+                    return self._send(400, b"")
             if p in ("/radio-beat/v1/plays", "/radio-beat/v1/songinfo", "/radio-beat/v1/titles",
                      "/radio-beat/v1/namesakes"):
                 body = self._body(BODY_MAX)
