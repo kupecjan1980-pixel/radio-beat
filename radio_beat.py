@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.46.0"
+APP_VERSION = "0.46.1"
 
 import collections
 import ctypes
@@ -20451,6 +20451,7 @@ class App(Adw.Application):
             self.__dict__.setdefault("_title_now", set()).add(key)  # (on the screen: the hub may translate it now)
         else:
             queue.append((key, shown))
+        self.__dict__.setdefault("_title_wake", threading.Event()).set()  # (the worker at once, not after its nap)
         if not getattr(self, "_title_worker", None):
             self._title_worker = threading.Thread(target=self._titles_work, daemon=True)
             self._title_worker.start()
@@ -20505,7 +20506,8 @@ class App(Adw.Application):
                 if got and self.win:
                     GLib.idle_add(lambda: (self.win.titles_translated(), False)[1])
                 got = False
-                time.sleep(5)
+                self._title_wake.wait(5)
+                self._title_wake.clear()
                 continue
             # Names on the screen while DeepL is out (or there's no key): the hub translates them right away
             # (Claude on the hub's computer), so they don't wait for the free service or the daily job.
@@ -21030,6 +21032,7 @@ class App(Adw.Application):
         self.orig_tex.pop("cover", None)
         self._lookup_id += 1
         if parts:
+            self._czech_now(parts[0], parts[1])
             threading.Thread(target=self._lookup, args=(self._lookup_id, *parts), daemon=True).start()
             threading.Thread(target=self._facts, args=(self._lookup_id, *parts), daemon=True).start()
 
@@ -21290,10 +21293,21 @@ class App(Adw.Application):
             self.update()
         return False
 
+    def _czech_now(self, *names) -> None:
+        """The playing song's names asked for their Czech the moment the song starts, window shown or not: this
+        computer runs the hub, so its answer is ready there when the DeskMini (any app) shows the same song."""
+        for n in names:
+            if n:
+                self.title_cs(n)
+                if "," in n or "&" in n:
+                    self.title_cs(first_artist(n))
+
     def _looked_up(self, lid, info, data):
         if lid != self._lookup_id:
             return False  # song changed meanwhile
         self.info = info
+        if info:
+            self._czech_now(info.get("artist"), info.get("title"), info.get("album"))
         if info and info.get("album") and self.artist_raw and self.song:
             self.db.album(first_artist(self.artist_raw), self.song, info["album"], info.get("cover"))
         if data:
