@@ -69,7 +69,7 @@ def untranslated(rb) -> dict:
 
 
 def ask_claude(names: list) -> dict:
-    r = subprocess.run(["claude", "-p", "--tools", "", "--no-session-persistence", "--output-format", "text"],
+    r = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence", "--output-format", "text"],
                        input=PROMPT + json.dumps(names, ensure_ascii=False), capture_output=True, text=True,
                        timeout=900, cwd="/tmp")
     if r.returncode != 0:

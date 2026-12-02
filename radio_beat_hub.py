@@ -42,6 +42,7 @@ CLAIM_TTL = 240  # s: a picture being made is that computer's this long (it may 
 CLAIMS_MAX = 5000
 TR_HOURS = (8, 17)  # Claude translates right away only 8:00-17:00 (the user); the rest: the morning batch
 TR_BATCH, TR_DAY = 20, 400  # names per translation request, names Claude translates a day at most (all apps)
+TR_MODEL = "haiku"  # plain English -> Czech names: the small model does it as well, for a fraction of the usage
 TR_PROMPT = """You translate the names of songs, albums and bands for a Czech radio app. The app shows them as
 "Original (Czech)", for example "Boys Don't Cry (Kluci nepláčou)", "Wheel in the Sky (Kolo na nebi)",
 "Thundermother (Matka hromu)".
@@ -311,7 +312,7 @@ class Hub:
             self.tr_day = (day, n + len(todo))
             shown = list(todo.values())
             try:
-                r = subprocess.run([claude, "-p", "--tools", "", "--no-session-persistence", "--output-format", "text"],
+                r = subprocess.run([claude, "-p", "--model", TR_MODEL, "--tools", "", "--no-session-persistence", "--output-format", "text"],
                                    input=TR_PROMPT + json.dumps(shown, ensure_ascii=False), capture_output=True,
                                    text=True, timeout=240, cwd="/tmp")
                 m = re.search(r"\{.*\}", r.stdout, re.S)
