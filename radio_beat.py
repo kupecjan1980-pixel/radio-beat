@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.45.30"
+APP_VERSION = "0.45.31"
 
 import collections
 import ctypes
@@ -19124,8 +19124,8 @@ class App(Adw.Application):
         threading.Thread(target=self._probe_flac, daemon=True).start()
         if is_kde():
             threading.Thread(target=self._kde_place, args=(self.settings.get("tray_popup", True),), daemon=True).start()
-        GLib.timeout_add_seconds(2, lambda: (self.check_update(), False)[1])  # at start (installed and restarted if new)
-        GLib.timeout_add_seconds(AUTO_UPDATE_S, lambda: (self.check_update(), True)[1])  # then every 5 minutes
+        GLib.timeout_add_seconds(2, lambda: (self.check_update(auto=True), False)[1])  # at start (installed and restarted if new)
+        GLib.timeout_add_seconds(AUTO_UPDATE_S, lambda: (self.check_update(auto=True), True)[1])  # then every 5 minutes
 
     def do_command_line(self, cmdline):
         args = cmdline.get_arguments()[1:]
@@ -19133,9 +19133,11 @@ class App(Adw.Application):
         self._started = True
         if first:
             self.play()
-            if "--hidden" not in args and "--restarted" not in args:  # (not after an update's restart: a mute
-                # meant then stays, and the optical output isn't woken again)
-                threading.Thread(target=self._sound_at_start, args=("--autostart" in args,), daemon=True).start()
+            boot = "--autostart" in args or "--wake" in args  # --wake: restarted before the boot wake was done
+            if boot or ("--hidden" not in args and "--restarted" not in args):  # (not after an update's restart:
+                # a mute meant then stays, and the optical output isn't woken again)
+                self.start_wake = boot
+                threading.Thread(target=self._sound_at_start_run, args=(boot,), daemon=True).start()
         if first and ("--hidden" in args or ("--autostart" in args and not self.settings.get("autostart_full", False))):
             return 0  # (started at login: as the tray icon only, unless set to open in full screen)
         if "--autostart" in args and first:
@@ -19411,9 +19413,9 @@ class App(Adw.Application):
         kwin_rule(False)  # the earlier "under the mouse" rule
         kwin_corner(on)
 
-    def check_update(self):
-        if self.update_busy:
-            return
+    def check_update(self, auto: bool = False):
+        if self.update_busy or (auto and getattr(self, "start_wake", False)):
+            return  # (automatic checks wait for the boot wake: the 5-minute check comes again)
         self.update_busy, self.update_text = True, "Kontroluje se…"
         self.update()
 
@@ -19460,11 +19462,15 @@ class App(Adw.Application):
         # the shared server too, on the computer running it (nothing happens elsewhere)
         subprocess.Popen(["systemctl", "--user", "try-restart", "radio-beat-hub.service"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.Popen(["sh", "-c", f"sleep 2; exec {launcher()}{' --restarted' if shown else ' --hidden'}"],
+        subprocess.Popen(["sh", "-c", f"sleep 2; exec {launcher()}{' --restarted' if shown else ' --hidden'}{self._wake_arg()}"],
                          start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.quit_all()
         return False
+
+    def _wake_arg(self) -> str:
+        """' --wake' when the app restarts before its boot wake finished: the new one does the wake again."""
+        return " --wake" if getattr(self, "start_wake", False) else ""
 
     def _probe_flac(self):
         url = probe_flac()
@@ -19891,6 +19897,15 @@ class App(Adw.Application):
     def _say(self, text: str) -> None:
         print(f"Rádio Beat: zvuk: {text}", file=sys.stderr)
 
+    def _sound_at_start_run(self, boot: bool) -> None:
+        # While the boot wake runs (sound check, SXFI rounds) no automatic update restarts the app: on
+        # 2026-12-02 an update 7 s after boot restarted it with --restarted, which skipped the wake entirely,
+        # and the receiver stayed silent though the X3 showed green/green.
+        try:
+            self._sound_at_start(boot)
+        finally:
+            self.start_wake = False
+
     def _sound_at_start(self, boot: bool) -> None:
         if not shutil.which("pactl"):
             self._say("chybí pactl, hlasitost karty po startu se nekontroluje")
@@ -20083,7 +20098,7 @@ class App(Adw.Application):
                 return
             win = getattr(self, "win", None)
             shown = win is not None and win.get_visible()
-            subprocess.Popen(["sh", "-c", f"sleep 4; exec {launcher()}{' --restarted' if shown else ' --hidden'}"],
+            subprocess.Popen(["sh", "-c", f"sleep 4; exec {launcher()}{' --restarted' if shown else ' --hidden'}{self._wake_arg()}"],
                              start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             GLib.idle_add(lambda: (self.quit_all(), False)[1])

@@ -4,6 +4,8 @@
 
 ## 0.45 — Víc obalu, míň oken
 
+- **0.45.31** (2026-12-02) Probuzení zvuku po startu se už nepřeruší aktualizací: automatická aktualizace počká, až doběhne kontrola zvuku a dvojí stisky SXFI. Ráno se aplikace 7 s po startu aktualizovala a restartovala, nová verze probuzení přeskočila a přijímač mlčel, i když X3 svítila zeleně. Kdyby se aplikace během probuzení přece restartovala, nová ho udělá znovu.
+
 - **0.45.30** (2026-12-02) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 45 nových písní, alb a kapel z historie dostalo český překlad, 20 překlad nepotřebuje
 
 - **0.45.29** (2026-12-02) Celá obrazovka se už nezruší omylem: dvojklik přes celou obrazovku nic nedělá a červený křížek ji zmenší do okna (teprve z okna křížek zavírá do oznamovací oblasti). V okně dvojklik vrací celou obrazovku jako dřív.
