@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.3"
+APP_VERSION = "0.47.4"
 
 import collections
 import ctypes
@@ -2997,7 +2997,8 @@ def x3_ensure(say, want: int, tries: int = 4) -> bool:
 # for unrelated sound. A loudness envelope match (tried first) failed with someone in the room.
 MIC_RATE = 8000
 MIC_LAG = (30, 250)      # where the room's copy may lag behind, ms (the two recordings start a bit apart)
-MIC_HEARD, MIC_MISS, MIC_QUIET = 5.0, 4.0, 60.0  # heard / not heard (between: can't tell); playback rms below: no judging
+MIC_HEARD, MIC_MISS, MIC_QUIET = 5.0, 4.0, 5.0  # heard / not heard (between: can't tell); playback rms below: no judging
+# (only real silence: the playback recorded at rms 37-47 some hours, 120-190 others, and matched fine at 41)
 _FFT_TABLES = {}
 
 

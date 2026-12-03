@@ -4,6 +4,8 @@
 
 ## 0.47 — Mikrofon
 
+- **0.47.4** (2026-12-03) Mikrofon po stisku SXFI hlásil „nedá se posoudit“: tišší rádio (záznam karty kolem 40) bral jako ticho. Teď se posuzuje i tak (shoda 9–13, spolehlivě)
+
 - **0.47.3** (2026-12-03) Zvuk po startu co nejdřív: když mikrofon rádio neslyší, hned 5× dvojí stisk SXFI, 10 s od sebe, 2 s mezi stisky (bez dlouhého čekání mezi koly); když rádio hraje, nemačká se nic
 
 - **0.47.2** (2026-12-03) SXFI se za hraní už samo nemačká (mikrofon jen zapisuje, kdy rádio slyšet není); mačká se jen po startu a jen když rádio slyšet není. Po stisku se čeká až 90 s, než se receiver vzpamatuje (stisk sám ho na chvíli ztiší), a teprve pak případně další kolo
