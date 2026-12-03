@@ -4,6 +4,8 @@
 
 ## 0.46 — Překlad hned
 
+- **0.46.7** (2026-12-03) Okno o Rádiu Beat: moderátoři a zprávaři podle skutečného času: nejdřív ti, kdo jsou právě ve vysílání (podle začátku), pak kdo přijde na řadu, jak jde den (a týden) dál.
+
 - **0.46.6** (2026-12-03) Okno o Rádiu Beat: „Naladíte nás“ (frekvence) má vlastní červený nadpis a je až úplně na konci; pořadí je teď o rádiu, moderátoři a zprávaři, naladíte nás.
 
 - **0.46.5** (2026-12-03) Okénko s více stránkami (jmeniny, Měsíc…) po dalším otevření pokračuje stránkou, kde skončilo, i když se otevře myší, a neukazuje pořád první; od začátku až po poslední stránce nebo když se obsah změní.

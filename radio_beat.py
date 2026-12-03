@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.46.6"
+APP_VERSION = "0.46.7"
 
 import collections
 import ctypes
@@ -12570,6 +12570,23 @@ def station_on_air(hours: str, t=None) -> bool:
     return bool(h) and t.tm_wday in h[0] and h[1] <= t.tm_hour < h[2]
 
 
+def station_until(hours: str, t=None) -> float:
+    """Minutes till they're on air (on air now: minus the minutes so far, so those on air go by their start,
+    the earliest first); unknown hours: last. Orders the hosts and newsreaders by the actual time (the user):
+    on air now, then who comes next, as the day goes on."""
+    h = station_hours(hours)
+    t = t or time.localtime()
+    if not h:
+        return 1e9
+    now = t.tm_hour * 60 + t.tm_min
+    if t.tm_wday in h[0] and h[1] <= t.tm_hour < h[2]:
+        return -(now - h[1] * 60)
+    for d in range(8):
+        if (t.tm_wday + d) % 7 in h[0] and (d or h[1] * 60 > now):
+            return d * 1440 + h[1] * 60 - now
+    return 1e9
+
+
 def station_people(force: bool = False) -> dict:
     """{"people": [{name, role, hours, url, photo, qa: [(question, answer)]}], "freq": [(place, MHz)], "at"}:
     from radiobeat.cz (its people page, each host's page), kept for a week."""
@@ -12670,7 +12687,7 @@ def station_parts(about: str, data: dict, place: str = "", now=None) -> list:
     parts.append(("Rádio Beat", intro))
     people = data.get("people") or []
     rows = []
-    for p in sorted(people, key=lambda p: not station_on_air(p["hours"], t)):
+    for p in sorted(people, key=lambda p: (not station_on_air(p["hours"], t), station_until(p["hours"], t))):
         head = f"<b>{esc(p['name'])}</b>"
         bits = [b for b in (p.get("role"), p.get("hours")) if b]
         if bits:
