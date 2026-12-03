@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.4"
+APP_VERSION = "0.47.5"
 
 import collections
 import ctypes
@@ -20196,7 +20196,7 @@ class App(Adw.Application):
         A miss counts only in a room no louder than it is with the radio heard: someone talking, the TV or the
         hoover drown the radio for the mic (measured: no match at all with the mic 2-3x as loud), while silent
         speakers in a quiet room make the mic quiet. A louder room is "can't tell", not a miss."""
-        misses, fails, logged = 0, 0, 0.0
+        misses, fails, logged = 0, 0, -1e9  # (monotonic counts from boot: 0.0 hid the first hour)
         mic_was = None
         while not getattr(self, "quitting", False):
             time.sleep(self.MIC_EVERY)
