@@ -4,6 +4,8 @@
 
 ## 0.46 — Překlad hned
 
+- **0.46.4** (2026-12-03) Okénka otevřená najetím myši (den, jmeniny, Měsíc a Slunce, píseň, počasí…) zůstanou bez pohybu myši 1 minutu místo 6 s; když mají víc stránek, tak dlouho, aby se ukázaly všechny (každá 20 s).
+
 - **0.46.3** (2026-12-02) Překlady názvů (okamžité i ranní dávka) dělá menší model Claude Haiku: překládá stejně dobře a spotřebuje mnohem méně.
 
 - **0.46.2** (2026-12-02) Okamžitý překlad přes sdílený server jen od 8 do 17 hodin; názvy z ostatních hodin přeloží ranní dávka (teď v 7:30, dřív v 5:00), takže jsou hotové před osmou.

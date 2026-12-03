@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.46.3"
+APP_VERSION = "0.46.4"
 
 import collections
 import ctypes
@@ -15151,8 +15151,11 @@ class Pager:
     HOLD, SLIDE, READ = 20.0, 0.7, 3.0  # s a page stays (the user: 20 s, whatever shows by itself); s the slide
     # takes; s shown before a page counts as read
 
+    ALL: list = []  # every box's pager (the idle close asks how long its pages take)
+
     def __init__(self, pop, scroll):
         self.pop, self.scroll = pop, scroll
+        Pager.ALL.append(self)
         self.key = None  # what the contents are: the same ones go on, others start at the top
         self.next = 0.0  # where the next showing starts
         self.hold_till = 0.0  # the wheel moved it: left alone till then
@@ -15168,6 +15171,16 @@ class Pager:
         self.hold_till = 0.0
         if self._tick is None:
             self._tick = self.scroll.add_tick_callback(self._step)
+
+    def needed(self) -> float:
+        """s to show every page once (each HOLD, the slides between); 0 when it all fits on one."""
+        adj = self.scroll.get_vadjustment()
+        page = adj.get_page_size()
+        end = max(0.0, adj.get_upper() - page)
+        if page <= 1 or end <= 1:
+            return 0.0
+        pages = 1 + math.ceil(end / (page * 0.9))
+        return pages * self.HOLD + (pages - 1) * self.SLIDE + 1.0
 
     def touched(self, seconds: float = 8.0) -> None:
         self.hold_till = time.monotonic() + seconds
@@ -17819,7 +17832,7 @@ class Window(Adw.ApplicationWindow):
     # move (a mouse resting on the logo or the names no longer keeps it up) and only a real move brings it
     # back; a menu opened by a click after IDLE_MENU_S untouched.
     AUTO_SHARE, AUTO_WINDOW = 0.05, 3600
-    IDLE_BOX_S, IDLE_MENU_S = 6, 30
+    IDLE_BOX_S, IDLE_MENU_S = 60, 30  # (a box: 60 s, the user; longer when its pages need it - _stay)
     HOVER_FRESH_S = 1.5  # a "mouse entered" counts only this soon after a real move (not a box closing under it)
 
     def _auto_ok(self, secs: float) -> bool:
@@ -17890,7 +17903,8 @@ class Window(Adw.ApplicationWindow):
         if not hasattr(self, "_mouse_pops"):
             return
         idle = time.monotonic() - getattr(self, "_moved_at", 0.0)
-        if idle >= self.IDLE_BOX_S and any(p.get_visible() for p in self._mouse_pops):
+        shown = [p for p in self._mouse_pops if p.get_visible()]
+        if shown and all(idle >= self._stay(p, self.IDLE_BOX_S) for p in shown):
             for p in list(self._mouse_pops):
                 p.popdown()
             self._mouse_pops.clear()
@@ -17903,8 +17917,13 @@ class Window(Adw.ApplicationWindow):
                     if w.open:
                         w.hide()
             for p in [self.quality_pop] + self._boxes():
-                if p.get_visible() and p not in self._auto_pops:
+                if p.get_visible() and p not in self._auto_pops and idle >= self._stay(p, self.IDLE_MENU_S):
                     p.popdown()
+
+    @staticmethod
+    def _stay(pop, least: float) -> float:
+        """s a box stays up untouched: least, or as long as its pages take to show them all (names, the Moon)."""
+        return max([least] + [pg.needed() for pg in Pager.ALL if pg.pop is pop])
 
     def _menu_open(self) -> bool:
         """A menu the user opened (⚙, ⓘ, quality) is open: no box pops up over it."""
