@@ -4,6 +4,8 @@
 
 ## 0.47 — Mikrofon
 
+- **0.47.1** (2026-12-03) Po startu nejdřív poslouchat: když mikrofon rádio už slyší, SXFI se vůbec nemačká (dřív se aspoň jedno kolo zmáčklo vždy a rádio na chvíli ztichlo); mačká se jen, dokud rádio slyšet není
+
 - **0.47.0** (2026-12-03) Mikrofon v pokoji (DeskMini: Genius MIC-100U) hlídá, že z reproduktorů opravdu hraje rádio: porovnává, co slyší, s tím, co karta posílá (GCC-PHAT, rádio najde se zpožděním asi 60–100 ms). Po startu se SXFI mačká, dokud rádio není slyšet (místo pevných 5× nejvýš 10×, jakmile je slyšet, další kola odpadnou); za hraní každou minutu kontrola a když rádio 5 min slyšet není, zmáčkne se SXFI znovu (hluk v pokoji se za chybu nepočítá; nepomůže-li to, další pokus za 30 min, pak za 2 h). Přepínač v nastavení zvuku
 
 ## 0.46 — Překlad hned

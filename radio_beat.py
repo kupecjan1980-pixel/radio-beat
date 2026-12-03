@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.0"
+APP_VERSION = "0.47.1"
 
 import collections
 import ctypes
@@ -2927,10 +2927,18 @@ def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP,
                     heard=None) -> bool | None:
     """The startup wake: two presses 5 s apart, like pressing the button twice by hand (over and back); done
     `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back). stop(): quit.
-    heard(): with a room mic, True once the speakers are heard -- no more rounds then; while they aren't, the
+    heard(): with a room mic, True once the speakers are heard -- checked before the first round too (heard:
+    no press at all) and after each round (heard: no more rounds); while they aren't, the
     rounds go on up to SXFI_MIC_MOST (2026-12-02 the X3 ended green/green after 5 rounds and still nothing played)."""
     ok = None
     r = 0
+    if heard and x3_port()[0]:
+        # Listen first: already heard -> no press at all (the user, 2026-12-03: at boot it was green/green and
+        # playing, and the presses only made it silent for a while)
+        say("Sound Blaster X3: nejdřív poslouchám mikrofonem, jestli rádio už hraje")
+        if heard(tries=6) or heard(tries=3):  # (twice: one noisy moment in the room isn't silence)
+            say("Sound Blaster X3: rádio je slyšet, SXFI se nemačká")
+            return True
     while r < (SXFI_MIC_MOST if heard else rounds):
         if r:
             time.sleep(gap)
@@ -20164,8 +20172,8 @@ class App(Adw.Application):
         if not (name and self.settings.get("mic_watch", True) and mic_source(name)):
             return None
 
-        def heard() -> bool:
-            for _ in range(3):  # between songs the playback can be too quiet to judge: try again
+        def heard(tries: int = 3) -> bool:
+            for _ in range(tries):  # between songs the playback can be too quiet to judge: try again
                 got = mic_hears(name)
                 if got:
                     c, lag, loud, room = got
