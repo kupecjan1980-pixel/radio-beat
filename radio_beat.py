@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.46.8"
+APP_VERSION = "0.47.0"
 
 import collections
 import ctypes
@@ -24,7 +24,9 @@ import datetime
 import glob
 import html
 import itertools
+import array
 import calendar
+import cmath
 import json
 import math
 import os
@@ -1601,7 +1603,7 @@ def reads_like(text: str, words: tuple) -> bool:
     "skupina" only beside a music word: "Fortune is an American business magazine … a media group" (in Czech
     "mediální skupina") was taken for the band Fortune; "band" matched inside "husband"."""
     low = text.lower()
-    first = re.split(r"(?<=[.!?])\s", low, 1)[0]
+    first = re.split(r"(?<=[.!?])\s", low, maxsplit=1)[0]
     # (an album's, a song's or a film's article mentions the band too: "Queen je debutové studiové album britské
     # rockové skupiny Queen" was told as the band's)
     if re.search(r"\b(?:je|jsou|byl[aoy]?|is|was|are|were)\s+(?:\S+\s+){0,5}(?:album|alba|singl|píseň|písní|song|"
@@ -2918,16 +2920,23 @@ def x3_press(say, *states: int) -> bool | None:
 SXFI_ROUNDS, SXFI_ROUND_GAP = 5, 15.0  # the startup double press, 5 times, 15 s apart (the user's choice)
 
 
-def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP, stop=lambda: False) -> bool | None:
+SXFI_MIC_MOST = 10  # with a mic: rounds go on (up to this many) until the radio is heard
+
+
+def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP, stop=lambda: False,
+                    heard=None) -> bool | None:
     """The startup wake: two presses 5 s apart, like pressing the button twice by hand (over and back); done
-    `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back). stop(): quit."""
+    `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back). stop(): quit.
+    heard(): with a room mic, True once the speakers are heard -- no more rounds then; while they aren't, the
+    rounds go on up to SXFI_MIC_MOST (2026-12-02 the X3 ended green/green after 5 rounds and still nothing played)."""
     ok = None
-    for r in range(rounds):
+    r = 0
+    while r < (SXFI_MIC_MOST if heard else rounds):
         if r:
             time.sleep(gap)
         if stop():
             break
-        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}/{rounds}")
+        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}/{rounds if r < rounds else SXFI_MIC_MOST}")
         got = x3_toggle(say, 2, retry_s=90.0 if r == 0 else 15.0)
         if got is None and r == 0:
             return None  # no X3
@@ -2936,6 +2945,11 @@ def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP,
         # reports, so one failed write (2026-12-01: [Errno 5] on press 2 of round 3) left it off and the later
         # rounds flipped off -> on -> off, ending white/yellow until the button was pressed by hand.
         x3_ensure(say, 1)
+        r += 1
+        if heard:
+            time.sleep(4.0)  # the receiver takes a moment to lock
+            if heard():
+                break
     return ok
 
 
@@ -2969,6 +2983,125 @@ def x3_ensure(say, want: int, tries: int = 4) -> bool:
     say(f"Sound Blaster X3: SXFI se nepodařilo vrátit na {want}")
     return False
 
+
+
+# The room microphone (the DeskMini's Genius MIC-100U, 2026-12-03): whether the speakers really play the radio.
+# The mic and what the card plays (its sink's monitor) are recorded together and matched by GCC-PHAT (how echo
+# cancellers find the echo: the cross-spectrum with only its phases kept, back in time -> a sharp peak at the
+# delay when the mic hears the playback). The peak over the background (its standard deviation): measured there
+# on 18 pairs 5-36 with the radio heard (at 60-100 ms, the X3, the optical link and the receiver), never over 4.1
+# for unrelated sound. A loudness envelope match (tried first) failed with someone in the room.
+MIC_RATE = 8000
+MIC_LAG = (30, 250)      # where the room's copy may lag behind, ms (the two recordings start a bit apart)
+MIC_HEARD, MIC_MISS, MIC_QUIET = 5.0, 4.0, 60.0  # heard / not heard (between: can't tell); playback rms below: no judging
+_FFT_TABLES = {}
+
+
+def _fft(a: list, inverse: bool = False) -> list:
+    """Radix-2 FFT (len a power of 2), plain Python: no numpy on the DeskMini (Bazzite)."""
+    n = len(a)
+    if n not in _FFT_TABLES:
+        bits = n.bit_length() - 1
+        _FFT_TABLES[n] = ([int(format(i, f"0{bits}b")[::-1], 2) for i in range(n)],
+                          [cmath.exp(-2j * math.pi * k / n) for k in range(n // 2)])
+    rev, tw = _FFT_TABLES[n]
+    a = [a[i] for i in rev]
+    size = 2
+    while size <= n:
+        half, step = size // 2, n // size
+        w = tw[::step] if not inverse else [x.conjugate() for x in tw[::step]]
+        for start in range(0, n, size):
+            for k in range(half):
+                i, j = start + k, start + k + half
+                t = a[j] * w[k]
+                a[j] = a[i] - t
+                a[i] = a[i] + t
+        size *= 2
+    return a
+
+
+def gcc_phat(mic, play, rate: int = MIC_RATE) -> tuple[float, int]:
+    """(peak over background, lag ms) of `mic` against `play` (equal length sample lists), lag within MIC_LAG.
+    Both go through one complex FFT (mic real, play imaginary); 150-3500 Hz only (the room's hum, the hiss)."""
+    n = 1
+    while n < len(mic):
+        n *= 2
+    X = _fft([complex(m, p) for m, p in zip(mic, play)] + [0j] * (n - min(len(mic), len(play))))
+    C = [0j] * n
+    for k in range(int(150 * n / rate), int(3500 * n / rate) + 1):
+        a, b = X[k], X[-k % n].conjugate()
+        c = (a + b) / 2 * ((a - b) / 2j).conjugate()
+        c /= abs(c) + 1e-9
+        C[k], C[-k % n] = c, c.conjugate()
+    r = [v.real for v in _fft(C, inverse=True)]
+    lo, hi = MIC_LAG[0] * rate // 1000, MIC_LAG[1] * rate // 1000
+    k = max(range(lo, hi), key=r.__getitem__)
+    rest = r[rate // 2:2 * rate]
+    mu = sum(rest) / len(rest)
+    sd = math.sqrt(sum((v - mu) ** 2 for v in rest) / len(rest)) or 1.0
+    return round(r[k] / sd, 1), k * 1000 // rate
+
+
+def mic_source(out_sink: str = "") -> str | None:
+    """A microphone's pactl source: a real input (no monitor), not the output card's own input (the X3's
+    optical in), preferring one that calls itself a microphone."""
+    out_card = next((s.get("properties", {}).get("device.name") for s in _pactl_json("sinks")
+                     if s.get("name") == out_sink), None)
+    best = None
+    for src in _pactl_json("sources"):
+        p, name = src.get("properties", {}), src.get("name", "")
+        if (not name.startswith("alsa_input.") or p.get("device.class") == "monitor"
+                or (out_card and p.get("device.name") == out_card)):
+            continue
+        words = " ".join(str(x) for x in (name, src.get("description"), p.get("device.product.name"),
+                                          p.get("device.form_factor")) if x).lower()
+        if re.search(r"mic|webcam|headset", words):
+            return name
+        if p.get("device.bus") == "usb" and not SPDIF_RE.search(words):
+            best = best or name
+    return best
+
+
+def mic_hears(out_sink: str, secs: float = 8.0, mic: str | None = None) -> tuple[float, int, int, int] | None:
+    """(match: gcc_phat's peak, lag ms, the playback's loudness, the mic's loudness) of the mic against what `out_sink`
+    plays, or None: no mic, no recording, or the playback too quiet to judge (between songs, a pause)."""
+    mic = mic or mic_source(out_sink)
+    if not mic or not shutil.which("parec"):
+        return None
+    fmt = ["--rate", str(MIC_RATE), "--channels", "1", "--format", "s16le", "--raw"]
+    try:
+        procs = [subprocess.Popen(["parec", "-d", dev, *fmt, "--client-name", f"{CLIENT_NAME} mikrofon"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                 for dev in (mic, out_sink + ".monitor")]
+    except OSError:
+        return None
+    got = [b"", b""]
+
+    def read(i):
+        try:
+            got[i] = procs[i].stdout.read(int(secs * MIC_RATE) * 2)
+        except (OSError, ValueError):
+            pass
+    readers = [threading.Thread(target=read, args=(i,), daemon=True) for i in (0, 1)]
+    for t in readers:
+        t.start()
+    for t in readers:
+        t.join(secs + 5)
+    for pr in procs:
+        pr.kill()
+        pr.wait()
+    if min(len(g) for g in got) < MIC_RATE * 2:
+        return None
+    rec, play = (array.array("h", g[:min(len(x) for x in got) // 2 * 2]) for g in got)
+    if sys.byteorder != "little":
+        rec.byteswap()
+        play.byteswap()
+    rms = lambda a: round(math.sqrt(sum(v * v for v in a) / len(a)))
+    loud = rms(play)
+    if loud < MIC_QUIET:
+        return None
+    score, lag = gcc_phat(rec, play)
+    return score, lag, loud, rms(rec)
 
 def wake_optical(card: str, sink_name: str, pause_cb, say) -> bool:
     """One 'press of the button': the card's profile off for a moment and back on (the optical signal stops and
@@ -16124,6 +16257,17 @@ class Window(Adw.ApplicationWindow):
         sxfi.set_active(self.app.settings.get("sxfi_wake", True))
         sxfi.connect("notify::active", lambda r, _: self.app.set_look(sxfi_wake=r.get_active()))
         group.add(sxfi)
+        out = output_sink()
+        mic = mic_source(out.get("name", "")) if out else None
+        mic_row = Adw.SwitchRow(title="Mikrofonem hlídat, že rádio je slyšet",
+                                subtitle="Mikrofon v pokoji poslouchá, jestli z reproduktorů opravdu hraje rádio "
+                                         "(porovná to s tím, co karta posílá). Po startu se SXFI mačká, dokud rádio "
+                                         "není slyšet (nejvýš 10×), a když za hraní 5 min slyšet není, zmáčkne se "
+                                         "znovu. " + (f"Mikrofon: {mic}" if mic else "Mikrofon nenalezen"),
+                                subtitle_lines=0, sensitive=bool(mic and x3_path))
+        mic_row.set_active(self.app.settings.get("mic_watch", True))
+        mic_row.connect("notify::active", lambda r, _: self.app.set_look(mic_watch=r.get_active()))
+        group.add(mic_row)
         row = Adw.ActionRow(title="Stisknout tlačítko SXFI", subtitle_lines=0, sensitive=bool(x3_path),
                             subtitle="Jeden stisk, stejně jako tlačítko SXFI na kartě nebo v Creative appce "
                             "(přepne SXFI, LED se změní)" if x3_path else "X3 nenalezen")
@@ -19179,6 +19323,7 @@ class App(Adw.Application):
                 # a mute meant then stays, and the optical output isn't woken again)
                 self.start_wake = boot
                 threading.Thread(target=self._sound_at_start_run, args=(boot,), daemon=True).start()
+            threading.Thread(target=self._mic_watch, daemon=True).start()
         if first and ("--hidden" in args or ("--autostart" in args and not self.settings.get("autostart_full", False))):
             return 0  # (started at login: as the tray icon only, unless set to open in full screen)
         if "--autostart" in args and first:
@@ -20004,6 +20149,114 @@ class App(Adw.Application):
         elif self.settings.get("optical_wake", False):
             self.wake_optical_now(wait=True, method="profile")
 
+    MIC_EVERY, MIC_MISSES, MIC_REST = 60.0, 5, (1800.0, 7200.0)
+
+    def _mic_level_list(self) -> list:
+        """The mic's loudness the last 20 times the radio was heard (kept in the settings over restarts)."""
+        if not hasattr(self, "_mic_levels"):
+            self._mic_levels = list(self.settings.get("mic_levels", []))[-20:]
+        return self._mic_levels
+
+    def _mic_heard_fn(self):
+        """heard() for the SXFI rounds: a mic is there and on in the settings, else None (rounds as before)."""
+        sink = output_sink()
+        name = sink.get("name", "") if sink else ""
+        if not (name and self.settings.get("mic_watch", True) and mic_source(name)):
+            return None
+
+        def heard() -> bool:
+            for _ in range(3):  # between songs the playback can be too quiet to judge: try again
+                got = mic_hears(name)
+                if got:
+                    c, lag, loud, room = got
+                    if c >= MIC_HEARD:
+                        self._mic_levels = (self._mic_level_list() + [room])[-20:]
+                    self._say(f"mikrofon: shoda {c:.1f} (zpoždění {lag} ms, mikrofon {room}) -> rádio "
+                              + ("je slyšet, další kola nejsou potřeba" if c >= MIC_HEARD else
+                                 "NENÍ slyšet" if c < MIC_MISS else "možná slyšet, zkouším znovu"))
+                    if c >= MIC_HEARD or c < MIC_MISS:
+                        return c >= MIC_HEARD
+                    continue
+                time.sleep(2.0)
+            self._say("mikrofon: nedá se posoudit (ticho v rádiu nebo hluk v pokoji)")
+            return False
+        return heard
+
+    def _mic_watch(self) -> None:
+        """While the radio plays: every minute the mic checks it is heard. MIC_MISSES misses in a row (5 min)
+        -> the SXFI rounds, which stop once it's heard again. Still not heard after them (speakers switched off
+        on purpose?): rest 30 min, then 2 h, before trying again.
+        A miss counts only in a room no louder than it is with the radio heard: someone talking, the TV or the
+        hoover drown the radio for the mic (measured: no match at all with the mic 2-3x as loud), while silent
+        speakers in a quiet room make the mic quiet. A louder room is "can't tell", not a miss."""
+        misses, fails, logged = 0, 0, 0.0
+        mic_was = None
+        while not getattr(self, "quitting", False):
+            time.sleep(self.MIC_EVERY)
+            try:
+                if (not self.settings.get("mic_watch", True) or self.paused or self.muted or not self.mpv
+                        or getattr(self, "_waking", False) or getattr(self, "start_wake", False)
+                        or not x3_port()[0]):
+                    misses = 0
+                    continue
+                sink = output_sink()
+                if not sink or sink_level(sink)[1] or sink_level(sink)[0] < 3:
+                    misses = 0
+                    continue
+                name = sink.get("name", "")
+                mic = mic_source(name)
+                if mic != mic_was:
+                    self._say(f"mikrofon: {mic or 'žádný'}{', hlídá, že rádio je slyšet' if mic else ''}")
+                    mic_was = mic
+                if not mic:
+                    continue
+                got = mic_hears(name, mic=mic)
+                if not got:
+                    continue
+                c, lag, loud, room = got
+                if c >= MIC_HEARD:
+                    if misses or fails:
+                        self._say(f"mikrofon: rádio zase slyšet (shoda {c:.1f})")
+                    misses = fails = 0
+                    self._mic_levels = levels = (self._mic_level_list() + [room])[-20:]
+                    if time.monotonic() - logged > 3600:
+                        self._say(f"mikrofon: rádio slyšet (shoda {c:.1f}, zpoždění {lag} ms, mikrofon {room})")
+                        logged = time.monotonic()
+                        self.settings["mic_levels"] = levels
+                        save_settings(self.settings)
+                    continue
+                if c >= MIC_MISS:  # between heard and not: can't tell
+                    continue
+                levels = self._mic_level_list()
+                usual = sorted(levels)[len(levels) // 2] if len(levels) >= 3 else None
+                if not usual or room > usual * 1.3:  # (not yet known how loud the radio is for the mic: can't tell)
+                    if misses and usual:
+                        self._say(f"mikrofon: v pokoji je hlučno (mikrofon {room}, s rádiem obvykle {usual}), "
+                                  "nedá se posoudit")
+                    continue
+                misses += 1
+                self._say(f"mikrofon: rádio není slyšet {misses}/{self.MIC_MISSES} (shoda {c:.1f}, mikrofon "
+                          f"{room}{f', s rádiem obvykle {usual}' if usual else ''}, rádio hraje nahlas {loud})")
+                if misses < self.MIC_MISSES:
+                    continue
+                misses = 0
+                self._say("mikrofon: rádio 5 min není slyšet, mačkám SXFI")
+                self.wake_optical_now(wait=True, method="sxfi")
+                time.sleep(5.0)
+                while getattr(self, "_waking", False):
+                    time.sleep(2.0)
+                again = mic_hears(name, mic=mic)
+                if again and again[0] >= MIC_HEARD:
+                    fails = 0
+                    continue
+                rest = self.MIC_REST[min(fails, len(self.MIC_REST) - 1)]
+                fails += 1
+                self._say(f"mikrofon: ani po SXFI není slyšet (reproduktory vypnuté?), další pokus za "
+                          f"{rest / 60:.0f} min")
+                time.sleep(rest)
+            except Exception as e:  # never let the watch die
+                self._say(f"mikrofon: chyba {e!r}")
+
     def _own_volume_at_start(self) -> bool:
         if not self.card_on() and self.settings["volume"] < 1:  # Rádio Beat's own slider left at 0
             self._say(f"vlastní hlasitost byla 0 %, teď {START_VOLUME} %")
@@ -20055,7 +20308,8 @@ class App(Adw.Application):
             self._waking = True
             try:
                 if method == "sxfi":
-                    if x3_double_press(self._say, stop=lambda: getattr(self, "quitting", False)) is None:
+                    if x3_double_press(self._say, stop=lambda: getattr(self, "quitting", False),
+                                       heard=self._mic_heard_fn()) is None:
                         self._say("Sound Blaster X3 (jeho ovládací port) nenalezen")
                     return
                 sink = output_sink()

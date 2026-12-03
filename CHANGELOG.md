@@ -2,6 +2,10 @@
 
 Číslování jako u Handheld Control: 0.MINOR.PATCH. Každá změna (commit) je nová verze: PATCH o jedna víc; větší novinka zvýší MINOR (PATCH znovu od 0). Starší verze očíslovány zpětně.
 
+## 0.47 — Mikrofon
+
+- **0.47.0** (2026-12-03) Mikrofon v pokoji (DeskMini: Genius MIC-100U) hlídá, že z reproduktorů opravdu hraje rádio: porovnává, co slyší, s tím, co karta posílá (GCC-PHAT, rádio najde se zpožděním asi 60–100 ms). Po startu se SXFI mačká, dokud rádio není slyšet (místo pevných 5× nejvýš 10×, jakmile je slyšet, další kola odpadnou); za hraní každou minutu kontrola a když rádio 5 min slyšet není, zmáčkne se SXFI znovu (hluk v pokoji se za chybu nepočítá; nepomůže-li to, další pokus za 30 min, pak za 2 h). Přepínač v nastavení zvuku
+
 ## 0.46 — Překlad hned
 
 - **0.46.8** (2026-12-03) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 17 nových písní, alb a kapel z historie dostalo český překlad, 31 překlad nepotřebuje
