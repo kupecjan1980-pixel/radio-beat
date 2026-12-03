@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.5"
+APP_VERSION = "0.47.6"
 
 import collections
 import ctypes
@@ -2921,27 +2921,29 @@ SXFI_ROUNDS, SXFI_ROUND_GAP, SXFI_PRESS_GAP = 5, 10.0, 2.0  # the startup double
 # between its two presses (the user's choice, 2026-12-03: sound as soon as possible after boot)
 
 
+SXFI_MIC_MOST = 10  # with a mic: rounds until the radio is heard, at most this many (it took up to 6 by hand)
+
+
 def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP, stop=lambda: False,
                     heard=None) -> bool | None:
-    """The startup wake: two presses SXFI_PRESS_GAP s apart, like pressing the button twice by hand (over and
-    back); done `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back).
-    stop(): quit. heard(): with a room mic, listened to first: the radio already heard -> no press at all (the
-    user, 2026-12-03: at boot it was green/green and playing, and the presses only silenced it for a while).
-    Silent -> the rounds at once, without listening between them (a press itself silences the receiver for a
-    while; the user wants sound as soon as possible); afterwards the mic says in the log whether it worked."""
+    """The startup wake: a double press SXFI_PRESS_GAP s apart, green/green -> white/orange -> green/green (it
+    starts and ends on SXFI on), like the button pressed twice by hand; `gap` s between rounds.
+    Without a mic: `rounds` rounds. With one (heard()), the user's rules (2026-12-03): listen first, and with the
+    radio heard press nothing at all; else rounds only until it's heard (sometimes the 1st, sometimes the 5th or
+    6th), listening in the gap between them. stop(): quit."""
     ok = None
     if heard and x3_port()[0]:
         say("Sound Blaster X3: nejdřív poslouchám mikrofonem, jestli rádio už hraje")
         if heard(tries=6) or heard(tries=3):  # (twice: one noisy moment in the room isn't silence)
             say("Sound Blaster X3: rádio je slyšet, SXFI se nemačká")
             return True
-        say("Sound Blaster X3: rádio není slyšet, mačkám SXFI")
-    for r in range(rounds):
-        if r:
-            time.sleep(gap)
+        say("Sound Blaster X3: rádio není slyšet, mačkám SXFI, dokud nebude")
+    most = SXFI_MIC_MOST if heard else rounds
+    for r in range(most):
         if stop():
             break
-        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}/{rounds}")
+        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}" + ("" if heard else f"/{rounds}"))
+        x3_ensure(say, 1)  # start on green/green
         got = x3_toggle(say, 2, gap=SXFI_PRESS_GAP, retry_s=90.0 if r == 0 else 15.0)
         if got is None and r == 0:
             return None  # no X3
@@ -2950,10 +2952,14 @@ def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP,
         # reports, so one failed write (2026-12-01: [Errno 5] on press 2 of round 3) left it off and the later
         # rounds flipped off -> on -> off, ending white/yellow until the button was pressed by hand.
         x3_ensure(say, 1)
-    if heard and not stop():
-        time.sleep(10.0)
-        say("Sound Blaster X3: po stiscích " + ("rádio slyšet" if heard(tries=8, patient=True)
-                                                 else "rádio pořád NENÍ slyšet"))
+        began = time.monotonic()
+        if heard and heard(tries=1):  # (one 8 s listen: it fits in the gap)
+            say(f"Sound Blaster X3: rádio je zpět po {r + 1}. dvojím stisku")
+            return ok
+        if r < most - 1:
+            time.sleep(max(0.0, gap - (time.monotonic() - began)))
+    if heard:
+        say(f"Sound Blaster X3: ani po {most} dvojích stiscích rádio NENÍ slyšet")
     return ok
 
 
@@ -20113,16 +20119,18 @@ class App(Adw.Application):
             return
         name, desc = sink.get("name", ""), sink_desc(sink)
         vol, mute = sink_level(sink)
-        if mute or vol < 1:
+        # (the slider is the card: at every boot 30 %, so the mic always compares on the same base)
+        fixed = boot and self.card_on() and vol != START_VOLUME
+        if mute or vol < 1 or fixed:
             try:
                 _pactl_out("set-sink-volume", name, f"{START_VOLUME}%")
                 _pactl_out("set-sink-mute", name, "0")
-                self._say(f"{desc}: byla {'ztlumená' if mute else 'na 0 %'} ({vol} %), teď {START_VOLUME} % a zapnutá")
+                self._say(f"{desc}: byla {'ztlumená, ' if mute else ''}na {vol} %, teď {START_VOLUME} % a zapnutá")
             except (OSError, subprocess.SubprocessError) as e:
                 self._say(f"{desc}: hlasitost se nepodařilo nastavit: {e}")
         else:
             self._say(f"{desc}: hlasitost {vol} %, zapnutá")
-        GLib.idle_add(self._own_volume_at_start)
+        GLib.idle_add(self._own_volume_at_start, boot)
         card = spdif_card(sink)
         self._log_card(sink, card)
         x3 = boot and self.settings.get("sxfi_wake", True) and x3_port()[0]
@@ -20254,9 +20262,11 @@ class App(Adw.Application):
             except Exception as e:  # never let the watch die
                 self._say(f"mikrofon: chyba {e!r}")
 
-    def _own_volume_at_start(self) -> bool:
-        if not self.card_on() and self.settings["volume"] < 1:  # Rádio Beat's own slider left at 0
-            self._say(f"vlastní hlasitost byla 0 %, teď {START_VOLUME} %")
+    def _own_volume_at_start(self, boot: bool = False) -> bool:
+        # At every boot the app's level is 30 % (the user, 2026-12-03: the mic always compares on the same base);
+        # otherwise only a slider left at 0 is raised.
+        if not self.card_on() and (self.settings["volume"] < 1 or (boot and self.settings["volume"] != START_VOLUME)):
+            self._say(f"vlastní hlasitost byla {self.settings['volume']:g} %, teď {START_VOLUME} %")
             self.set_volume(START_VOLUME)
         if self.muted:
             self.toggle_mute()

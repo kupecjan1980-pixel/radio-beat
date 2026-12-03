@@ -4,6 +4,8 @@
 
 ## 0.47 — Mikrofon
 
+- **0.47.6** (2026-12-04) Po každém startu hlasitost aplikace 30 % (mikrofon tak porovnává vždy stejně). Když rádio po startu slyšet není, dvojí stisk SXFI (zelená/zelená → bílá/oranžová → zelená/zelená, 2 s mezi stisky, 10 s mezi dvojicemi) se opakuje jen do chvíle, kdy je rádio zase slyšet (mikrofon poslouchá mezi dvojicemi), nejvýš 10×; když hraje, nemačká se nic
+
 - **0.47.5** (2026-12-03) Záznam mikrofonu: první „rádio slyšet“ se zapíše hned, ne až hodinu po zapnutí počítače
 
 - **0.47.4** (2026-12-03) Mikrofon po stisku SXFI hlásil „nedá se posoudit“: tišší rádio (záznam karty kolem 40) bral jako ticho. Teď se posuzuje i tak (shoda 9–13, spolehlivě)
