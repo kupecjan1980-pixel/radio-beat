@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.46.5"
+APP_VERSION = "0.46.6"
 
 import collections
 import ctypes
@@ -12650,12 +12650,14 @@ def _short(text: str, most: int) -> str:
 
 
 def station_parts(about: str, data: dict, place: str = "", now=None) -> list:
-    """The station box: [(heading, [(markup, photo url or '')])]."""
+    """The station box: [(heading, [(markup, photo url or '')])]: about the radio, the hosts and newsreaders,
+    then where to tune it in (its own red headline, at the very end: the user)."""
     esc = GLib.markup_escape_text
     t = now or time.localtime()
     parts = []
     intro = [(esc(about) if about else "<b>Rádio Beat</b> – classic rock, od šedesátých let po dnešek.", "")]
     freq = data.get("freq") or []
+    tune = []
     if freq:
         words = {_fold(w) for w in re.findall(r"\w{4,}", place)}
         near = [f for f in freq if words & {_fold(w) for w in re.findall(r"\w{4,}", f[0])}]
@@ -12663,7 +12665,7 @@ def station_parts(about: str, data: dict, place: str = "", now=None) -> list:
                                                                   f[0], re.I)]
         rest = [f for f in freq if f not in near]
         line = " · ".join(f"<b>{esc(p)}</b> {esc(m)} FM" for p, m in near[:6])
-        intro.append((("Naladíte nás: " + line + (" · " if line and rest else "") + " · ".join(
+        tune.append(((line + (" · " if line and rest else "") + " · ".join(
             f"{esc(p)} {esc(m)}" for p, m in rest)), ""))
     parts.append(("Rádio Beat", intro))
     people = data.get("people") or []
@@ -12679,6 +12681,8 @@ def station_parts(about: str, data: dict, place: str = "", now=None) -> list:
         rows.append(("\n".join(lines), p.get("photo") or ""))
     if rows:
         parts.append(("Moderátoři a zprávaři", rows))
+    if tune:
+        parts.append(("Naladíte nás", tune))
     return parts
 
 

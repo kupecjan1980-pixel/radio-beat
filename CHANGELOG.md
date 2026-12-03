@@ -4,6 +4,8 @@
 
 ## 0.46 — Překlad hned
 
+- **0.46.6** (2026-12-03) Okno o Rádiu Beat: „Naladíte nás“ (frekvence) má vlastní červený nadpis a je až úplně na konci; pořadí je teď o rádiu, moderátoři a zprávaři, naladíte nás.
+
 - **0.46.5** (2026-12-03) Okénko s více stránkami (jmeniny, Měsíc…) po dalším otevření pokračuje stránkou, kde skončilo, i když se otevře myší, a neukazuje pořád první; od začátku až po poslední stránce nebo když se obsah změní.
 
 - **0.46.4** (2026-12-03) Okénka otevřená najetím myši (den, jmeniny, Měsíc a Slunce, píseň, počasí…) zůstanou bez pohybu myši 1 minutu místo 6 s; když mají víc stránek, tak dlouho, aby se ukázaly všechny (každá 20 s).
