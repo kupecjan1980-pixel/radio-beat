@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.1"
+APP_VERSION = "0.47.2"
 
 import collections
 import ctypes
@@ -2955,8 +2955,10 @@ def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP,
         x3_ensure(say, 1)
         r += 1
         if heard:
-            time.sleep(4.0)  # the receiver takes a moment to lock
-            if heard():
+            # A press itself silences the receiver for a while: 2026-12-03 still silent 30 s after a round, heard
+            # at 70 s -- so give it up to a minute and a half to come back before the next round.
+            time.sleep(10.0)
+            if heard(tries=8, patient=True):
                 break
     return ok
 
@@ -16269,9 +16271,10 @@ class Window(Adw.ApplicationWindow):
         mic = mic_source(out.get("name", "")) if out else None
         mic_row = Adw.SwitchRow(title="Mikrofonem hlídat, že rádio je slyšet",
                                 subtitle="Mikrofon v pokoji poslouchá, jestli z reproduktorů opravdu hraje rádio "
-                                         "(porovná to s tím, co karta posílá). Po startu se SXFI mačká, dokud rádio "
-                                         "není slyšet (nejvýš 10×), a když za hraní 5 min slyšet není, zmáčkne se "
-                                         "znovu. " + (f"Mikrofon: {mic}" if mic else "Mikrofon nenalezen"),
+                                         "(porovná to s tím, co karta posílá). Po startu nejdřív poslouchá: hraje-li "
+                                         "rádio, SXFI se nemačká vůbec; jinak se mačká, dokud rádio slyšet není "
+                                         "(po každém stisku čeká až 90 s, nejvýš 10×). Za hraní jen zapisuje do "
+                                         "záznamu, nic nemačká. " + (f"Mikrofon: {mic}" if mic else "Mikrofon nenalezen"),
                                 subtitle_lines=0, sensitive=bool(mic and x3_path))
         mic_row.set_active(self.app.settings.get("mic_watch", True))
         mic_row.connect("notify::active", lambda r, _: self.app.set_look(mic_watch=r.get_active()))
@@ -20157,7 +20160,7 @@ class App(Adw.Application):
         elif self.settings.get("optical_wake", False):
             self.wake_optical_now(wait=True, method="profile")
 
-    MIC_EVERY, MIC_MISSES, MIC_REST = 60.0, 5, (1800.0, 7200.0)
+    MIC_EVERY, MIC_MISSES = 60.0, 5
 
     def _mic_level_list(self) -> list:
         """The mic's loudness the last 20 times the radio was heard (kept in the settings over restarts)."""
@@ -20172,7 +20175,8 @@ class App(Adw.Application):
         if not (name and self.settings.get("mic_watch", True) and mic_source(name)):
             return None
 
-        def heard(tries: int = 3) -> bool:
+        def heard(tries: int = 3, patient: bool = False) -> bool:
+            """patient: a 'not heard' is listened to again (until `tries` run out), not taken at once."""
             for _ in range(tries):  # between songs the playback can be too quiet to judge: try again
                 got = mic_hears(name)
                 if got:
@@ -20181,8 +20185,9 @@ class App(Adw.Application):
                         self._mic_levels = (self._mic_level_list() + [room])[-20:]
                     self._say(f"mikrofon: shoda {c:.1f} (zpoždění {lag} ms, mikrofon {room}) -> rádio "
                               + ("je slyšet, další kola nejsou potřeba" if c >= MIC_HEARD else
-                                 "NENÍ slyšet" if c < MIC_MISS else "možná slyšet, zkouším znovu"))
-                    if c >= MIC_HEARD or c < MIC_MISS:
+                                 ("NENÍ slyšet, poslouchám dál" if patient else "NENÍ slyšet") if c < MIC_MISS
+                                 else "možná slyšet, zkouším znovu"))
+                    if c >= MIC_HEARD or (c < MIC_MISS and not patient):
                         return c >= MIC_HEARD
                     continue
                 time.sleep(2.0)
@@ -20191,9 +20196,8 @@ class App(Adw.Application):
         return heard
 
     def _mic_watch(self) -> None:
-        """While the radio plays: every minute the mic checks it is heard. MIC_MISSES misses in a row (5 min)
-        -> the SXFI rounds, which stop once it's heard again. Still not heard after them (speakers switched off
-        on purpose?): rest 30 min, then 2 h, before trying again.
+        """While the radio plays: every minute the mic checks it is heard, and only writes it to the log
+        (MIC_MISSES misses in a row = 5 min not heard). It presses nothing: SXFI is pressed only at boot.
         A miss counts only in a room no louder than it is with the radio heard: someone talking, the TV or the
         hoover drown the radio for the mic (measured: no match at all with the mic 2-3x as loud), while silent
         speakers in a quiet room make the mic quiet. A louder room is "can't tell", not a miss."""
@@ -20247,21 +20251,11 @@ class App(Adw.Application):
                           f"{room}{f', s rádiem obvykle {usual}' if usual else ''}, rádio hraje nahlas {loud})")
                 if misses < self.MIC_MISSES:
                     continue
+                # Only written down, nothing pressed (the user, 2026-12-03: presses only at boot, and only
+                # while the radio isn't heard)
                 misses = 0
-                self._say("mikrofon: rádio 5 min není slyšet, mačkám SXFI")
-                self.wake_optical_now(wait=True, method="sxfi")
-                time.sleep(5.0)
-                while getattr(self, "_waking", False):
-                    time.sleep(2.0)
-                again = mic_hears(name, mic=mic)
-                if again and again[0] >= MIC_HEARD:
-                    fails = 0
-                    continue
-                rest = self.MIC_REST[min(fails, len(self.MIC_REST) - 1)]
                 fails += 1
-                self._say(f"mikrofon: ani po SXFI není slyšet (reproduktory vypnuté?), další pokus za "
-                          f"{rest / 60:.0f} min")
-                time.sleep(rest)
+                self._say("mikrofon: rádio 5 min není slyšet (SXFI se za hraní nemačká, jen záznam)")
             except Exception as e:  # never let the watch die
                 self._say(f"mikrofon: chyba {e!r}")
 
