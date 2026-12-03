@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.46.4"
+APP_VERSION = "0.46.5"
 
 import collections
 import ctypes
@@ -15163,9 +15163,10 @@ class Pager:
         self._at = self._since = self._slide = None
 
     def start(self, key, top: bool = False) -> None:
-        """Shown: by itself it goes on where the last showing left off; `top`: opened by the mouse (on it, or
-        a click), from the top (the user)."""
-        if key != self.key or top:
+        """Shown: it goes on from the page after the last one read, however it opens (by itself, the mouse, a
+        click; the user: not the first page over and over); from the top when the contents changed or after the
+        last page. (`top` is no longer used.)"""
+        if key != self.key:
             self.key, self.next = key, 0.0
         self._at = self._since = self._slide = None
         self.hold_till = 0.0
