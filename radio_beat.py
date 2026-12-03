@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.2"
+APP_VERSION = "0.47.3"
 
 import collections
 import ctypes
@@ -2917,35 +2917,32 @@ def x3_press(say, *states: int) -> bool | None:
         x3.close()
 
 
-SXFI_ROUNDS, SXFI_ROUND_GAP = 5, 15.0  # the startup double press, 5 times, 15 s apart (the user's choice)
-
-
-SXFI_MIC_MOST = 10  # with a mic: rounds go on (up to this many) until the radio is heard
+SXFI_ROUNDS, SXFI_ROUND_GAP, SXFI_PRESS_GAP = 5, 10.0, 2.0  # the startup double press: 5 times, 10 s apart, 2 s
+# between its two presses (the user's choice, 2026-12-03: sound as soon as possible after boot)
 
 
 def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP, stop=lambda: False,
                     heard=None) -> bool | None:
-    """The startup wake: two presses 5 s apart, like pressing the button twice by hand (over and back); done
-    `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back). stop(): quit.
-    heard(): with a room mic, True once the speakers are heard -- checked before the first round too (heard:
-    no press at all) and after each round (heard: no more rounds); while they aren't, the
-    rounds go on up to SXFI_MIC_MOST (2026-12-02 the X3 ended green/green after 5 rounds and still nothing played)."""
+    """The startup wake: two presses SXFI_PRESS_GAP s apart, like pressing the button twice by hand (over and
+    back); done `rounds` times, `gap` s apart (one double press didn't always bring the Sony receiver back).
+    stop(): quit. heard(): with a room mic, listened to first: the radio already heard -> no press at all (the
+    user, 2026-12-03: at boot it was green/green and playing, and the presses only silenced it for a while).
+    Silent -> the rounds at once, without listening between them (a press itself silences the receiver for a
+    while; the user wants sound as soon as possible); afterwards the mic says in the log whether it worked."""
     ok = None
-    r = 0
     if heard and x3_port()[0]:
-        # Listen first: already heard -> no press at all (the user, 2026-12-03: at boot it was green/green and
-        # playing, and the presses only made it silent for a while)
         say("Sound Blaster X3: nejdřív poslouchám mikrofonem, jestli rádio už hraje")
         if heard(tries=6) or heard(tries=3):  # (twice: one noisy moment in the room isn't silence)
             say("Sound Blaster X3: rádio je slyšet, SXFI se nemačká")
             return True
-    while r < (SXFI_MIC_MOST if heard else rounds):
+        say("Sound Blaster X3: rádio není slyšet, mačkám SXFI")
+    for r in range(rounds):
         if r:
             time.sleep(gap)
         if stop():
             break
-        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}/{rounds if r < rounds else SXFI_MIC_MOST}")
-        got = x3_toggle(say, 2, retry_s=90.0 if r == 0 else 15.0)
+        say(f"Sound Blaster X3: dvojí stisk SXFI {r + 1}/{rounds}")
+        got = x3_toggle(say, 2, gap=SXFI_PRESS_GAP, retry_s=90.0 if r == 0 else 15.0)
         if got is None and r == 0:
             return None  # no X3
         ok = got if ok is None else (ok or got)
@@ -2953,13 +2950,10 @@ def x3_double_press(say, rounds: int = SXFI_ROUNDS, gap: float = SXFI_ROUND_GAP,
         # reports, so one failed write (2026-12-01: [Errno 5] on press 2 of round 3) left it off and the later
         # rounds flipped off -> on -> off, ending white/yellow until the button was pressed by hand.
         x3_ensure(say, 1)
-        r += 1
-        if heard:
-            # A press itself silences the receiver for a while: 2026-12-03 still silent 30 s after a round, heard
-            # at 70 s -- so give it up to a minute and a half to come back before the next round.
-            time.sleep(10.0)
-            if heard(tries=8, patient=True):
-                break
+    if heard and not stop():
+        time.sleep(10.0)
+        say("Sound Blaster X3: po stiscích " + ("rádio slyšet" if heard(tries=8, patient=True)
+                                                 else "rádio pořád NENÍ slyšet"))
     return ok
 
 
@@ -16259,8 +16253,8 @@ class Window(Adw.ApplicationWindow):
         can, what = self.app.optical_state()
         x3_path = x3_port()[0]
         sxfi = Adw.SwitchRow(title="Po startu stisknout SXFI dvakrát (5×)",
-                             subtitle="Jako dvojí stisk tlačítka SXFI na Sound Blasteru X3 rukou (zapnout, 5 s "
-                                      "pauza, zase vypnout), celkem 5×, mezi nimi 15 s: receiver Sony pak znovu "
+                             subtitle="Jako dvojí stisk tlačítka SXFI na Sound Blasteru X3 rukou (zapnout, 2 s "
+                                      "pauza, zase vypnout), celkem 5×, mezi nimi 10 s: receiver Sony pak znovu "
                                       "chytí optický signál. "
                                       + (f"X3 nalezen ({x3_path})" if x3_path else "X3 (jeho ovládací port) nenalezen"),
                              subtitle_lines=0)
@@ -16272,8 +16266,8 @@ class Window(Adw.ApplicationWindow):
         mic_row = Adw.SwitchRow(title="Mikrofonem hlídat, že rádio je slyšet",
                                 subtitle="Mikrofon v pokoji poslouchá, jestli z reproduktorů opravdu hraje rádio "
                                          "(porovná to s tím, co karta posílá). Po startu nejdřív poslouchá: hraje-li "
-                                         "rádio, SXFI se nemačká vůbec; jinak se mačká, dokud rádio slyšet není "
-                                         "(po každém stisku čeká až 90 s, nejvýš 10×). Za hraní jen zapisuje do "
+                                         "rádio, SXFI se nemačká vůbec; jinak se hned zmáčkne "
+                                         "(5× dvojí stisk, 10 s od sebe). Za hraní jen zapisuje do "
                                          "záznamu, nic nemačká. " + (f"Mikrofon: {mic}" if mic else "Mikrofon nenalezen"),
                                 subtitle_lines=0, sensitive=bool(mic and x3_path))
         mic_row.set_active(self.app.settings.get("mic_watch", True))
