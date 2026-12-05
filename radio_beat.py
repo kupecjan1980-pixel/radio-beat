@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.12"
+APP_VERSION = "0.49.13"
 
 import collections
 import ctypes
@@ -56,8 +56,8 @@ if WIN:
 
     def _popen_quiet(self, *args, **kw):
         kw.pop("preexec_fn", None)
-        if kw.pop("start_new_session", False):
-            kw["creationflags"] = kw.get("creationflags", 0) | 0x00000008  # DETACHED_PROCESS
+        if kw.pop("start_new_session", False):  # (outlives us: out of the job below too, an update's restart)
+            kw["creationflags"] = kw.get("creationflags", 0) | 0x00000008 | 0x01000000  # DETACHED, BREAKAWAY
         kw["creationflags"] = kw.get("creationflags", 0) | 0x08000000  # CREATE_NO_WINDOW
         _popen_init(self, *args, **kw)
     subprocess.Popen.__init__ = _popen_quiet
@@ -66,6 +66,12 @@ if WIN:
         """A job object that ends every process this one starts (mpv) when it ends, however it ends."""
         try:
             k32 = ctypes.windll.kernel32
+            # (handles as handles: with ctypes' default int, GetCurrentProcess()'s -1 lost its top half, the
+            # process never joined the job, and mpv players outlived a crashed app, two playing at once)
+            k32.CreateJobObjectW.restype = ctypes.c_void_p
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+            k32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
             job = k32.CreateJobObjectW(None, None)
 
             class _Limits(ctypes.Structure):
@@ -73,7 +79,7 @@ if WIN:
                             ("c", ctypes.c_uint32), ("d", ctypes.c_size_t), ("e", ctypes.c_uint32),
                             ("f", ctypes.c_uint32), ("io", ctypes.c_uint64 * 6), ("g", ctypes.c_size_t * 4)]
             lim = _Limits()
-            lim.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            lim.flags = 0x2000 | 0x800  # KILL_ON_JOB_CLOSE, BREAKAWAY_OK (an update's restart leaves it)
             k32.SetInformationJobObject(job, 9, ctypes.byref(lim), ctypes.sizeof(lim))
             k32.AssignProcessToJobObject(job, k32.GetCurrentProcess())
             globals()["_JOB"] = job  # (kept open as long as we run)
@@ -262,6 +268,89 @@ def restart_later(delay: int, *args: str) -> None:
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # (the shared server, where it runs)
     subprocess.Popen(["sh", "-c", f"sleep {delay}; exec {launcher()} {' '.join(args)}"], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+WIN_PIPE = r"\\.\pipe\radio-beat-app"  # Windows: a second start shows the running one's window instead
+
+
+def win_hand_over() -> bool:
+    """Windows (no D-Bus there for one-at-a-time): a Rádio Beat already running is asked to show its window;
+    True when it took it (this one then just ends)."""
+    from multiprocessing.connection import Client
+    try:
+        with Client(WIN_PIPE, family="AF_PIPE") as c:
+            c.send("show")
+        return True
+    except OSError:
+        return False
+
+
+def win_listen(show) -> None:
+    """(A thread, Windows.) Waits for a second start's "show". The pipe may still be the old one's for a moment
+    after an update's restart: tried again till it's free."""
+    from multiprocessing.connection import Listener
+    while True:
+        try:
+            with Listener(WIN_PIPE, family="AF_PIPE") as ls:
+                while True:
+                    try:
+                        with ls.accept() as c:
+                            if c.recv() == "show":
+                                GLib.idle_add(show, priority=GLib.PRIORITY_DEFAULT)
+                    except (OSError, EOFError):
+                        continue
+        except OSError:
+            time.sleep(2)
+
+
+def win_to_corner(size: tuple[int, int] | None = None, title_start: str = "Rádio Beat") -> bool:
+    """Windows: this app's window moved to the bottom-right corner of the screen it's on, above the taskbar
+    (GTK can't place windows; Windows put it at the top left), at `size` (its visible frame) when given: out of
+    a full screen it started in, Windows gave it back the full screen's size."""
+    from ctypes import wintypes
+    u32, dwm = ctypes.windll.user32, ctypes.windll.dwmapi
+    pid, found = os.getpid(), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        p = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        if p.value == pid and u32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(256)
+            u32.GetWindowTextW(hwnd, buf, 256)
+            if buf.value.startswith(title_start):
+                found.append(hwnd)
+                return False
+        return True
+    u32.EnumWindows(each, 0)
+    if not found:
+        return False
+    hwnd = found[0]
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+    u32.MonitorFromWindow.restype = ctypes.c_void_p
+    mon = u32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+    mi = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    if not u32.GetMonitorInfoW(ctypes.c_void_p(mon), ctypes.byref(mi)):
+        return False
+    win, vis = wintypes.RECT(), wintypes.RECT()
+    u32.GetWindowRect(hwnd, ctypes.byref(win))
+    # (the visible frame: Windows 10/11 windows have invisible resize borders outside it)
+    if dwm.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(vis), ctypes.sizeof(vis)) != 0:
+        vis = win
+    right_pad, bottom_pad = win.right - vis.right, win.bottom - vis.bottom
+    w, h = win.right - win.left, win.bottom - win.top
+    flags = 0x0004 | 0x0010  # NOZORDER NOACTIVATE
+    if size:
+        work_w, work_h = mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top
+        vw, vh = min(size[0], work_w), min(size[1], work_h)
+        w, h = vw + (w - (vis.right - vis.left)), vh + (h - (vis.bottom - vis.top))
+    else:
+        flags |= 0x0001  # NOSIZE
+    x, y = mi.rcWork.right - w + right_pad, mi.rcWork.bottom - h + bottom_pad
+    return bool(u32.SetWindowPos(hwnd, None, x, y, w, h, flags))
 
 
 def autostart_on() -> bool:
@@ -6784,7 +6873,7 @@ class FlagLogo(Gtk.Widget):
             return
         native = self.get_native()
         surf = native.get_surface() if native else None
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         px = max(1, round(side * k))
         key = (id(self.pic), px)
         if getattr(self, "_fit_key", None) != key:
@@ -7324,7 +7413,7 @@ def _screen_scale(widget):
     surf = native.get_surface() if native else None
     if not surf:
         return None, 1.0
-    return native, (surf.get_scale() if hasattr(surf, "get_scale") else widget.get_scale_factor())
+    return native, ZOOM * (surf.get_scale() if hasattr(surf, "get_scale") else widget.get_scale_factor())
 
 
 BAKE_AFTER_MS = 150  # a drawing the same for this long is kept as a picture
@@ -7683,7 +7772,7 @@ class GlassCard(Gtk.Box):
         if not native:
             return []
         surf = native.get_surface()
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         x0, sw = -self._edge_reach_x - 2, w + 2 * self._edge_reach_x + 4
         out = []
         self._mirroring = True
@@ -7801,7 +7890,7 @@ class GlassCard(Gtk.Box):
         native = self.get_native()
         s = Gtk.Snapshot()
         surf = native.get_surface() if native else None
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         s.scale(k, k)
         Gtk.Box.do_snapshot(self, s)
         node = s.to_node()
@@ -8025,7 +8114,7 @@ class GlassCard(Gtk.Box):
         cr = self.radius * 0.7
         native = self.get_native()
         surf = native.get_surface() if native else None
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         md = round(m * k) / k if direct else m  # (the edges' strips on whole screen pixels: see SnowFall.draw)
 
         def beyond(d):
@@ -8084,7 +8173,7 @@ class GlassCard(Gtk.Box):
         build = self._build
         if build is None or build["key"] != key:
             surf = native.get_surface()
-            k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+            k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
             plan = self._lens_plan(w, h)
             build = self._build = {"key": key, "k": k, "plan": plan, "next": 0, "per": 64, "tex": None,
                                    "flat": "later" if len(plan["rings"]) > 9 else None}
@@ -8202,7 +8291,7 @@ class GlassCard(Gtk.Box):
             if not native:
                 return None
             surf = native.get_surface()
-            k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+            k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
             lens = min(h / 2, w / 2, self.lens_max) if not self.band else min(self.band, h / 2, w / 2)
             most = lens * (self.reach if not self.band else 0.9)
             rx, ry = 1 / (1 + 2 * most / w), 1 / (1 + 2 * most / h)
@@ -8412,7 +8501,7 @@ class GlassCard(Gtk.Box):
         concentric stripes (8-bit rounding piling up) over the picture; fewer is also faster."""
         native = self.get_native()
         surf = native.get_surface() if native else None
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         least = 0.5 / max(1.0, k)
         kept = rings[:1]
         for r in rings[1:-1]:
@@ -8464,7 +8553,7 @@ class GlassCard(Gtk.Box):
         """(width, height, scale, where it lies) of the picture of what's behind."""
         surf = native.get_surface()
         most = self._base_mag + self.PULSE if self.pulse_tick else self.mag
-        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * max(1.0, most)
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * max(1.0, most) * ZOOM
         ew, eh = w / min(1.0, rx) + 4, h / min(1.0, ry) + 4
         k = min(k, math.sqrt(self.FLAT_MAX_PX / (ew * eh)))
         return ew, eh, k, Graphene.Rect().init((w - ew) / 2, (h - eh) / 2, ew, eh)
@@ -8509,7 +8598,7 @@ class GlassCard(Gtk.Box):
         surf = native.get_surface() if native else None
         if not surf:
             return None
-        k = surf.get_scale() if hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         ok, sb = self.scrim.compute_bounds(self) if self.scrim else (False, None)
         key = (w, h, k, self.radius, rim, self.shade, self.tint, self.color, self.shine, self.frame, self.concave,
                (round(sb.get_y(), 1), round(sb.get_height(), 1)) if ok else None)
@@ -8769,7 +8858,7 @@ class MenuGlass(GlassCard):
         if cw <= 0 or ch <= 0:
             return None
         surf = self.win.get_surface()
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.win.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.win.get_scale_factor()) * ZOOM
         s = Gtk.Snapshot()
         s.scale(k, k)
         draw_layers(s, self.paint, content, self.mirrors)  # (the mirrored buttons: only mirrored)
@@ -15720,7 +15809,7 @@ class SnowFall:
             return
         native = self.widget.get_native()
         surf = native.get_surface() if native else None
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.widget.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.widget.get_scale_factor()) * ZOOM
         base = self._base()
         self._make_sprites(base, k)
         if not self.sprites:
@@ -16076,7 +16165,7 @@ class Puddle(GlassCard):
         if x1 - x0 < 1 or y1 - y0 < 1:
             return None
         surf = native.get_surface()
-        k = surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()
+        k = (surf.get_scale() if surf and hasattr(surf, "get_scale") else self.get_scale_factor()) * ZOOM
         s = Gtk.Snapshot()
         s.scale(k, k)
         s.translate(Graphene.Point().init(-x0, -y0))
@@ -16459,7 +16548,7 @@ class OpenProfile:
         if os.path.exists(flag):
             os.remove(flag)
             content = widget.get_content()
-            k = widget.get_surface().get_scale()
+            k = widget.get_surface().get_scale() * ZOOM
             s = Gtk.Snapshot()
             s.scale(k, k)
             Gtk.WidgetPaintable.new(content).snapshot(s, content.get_width(), content.get_height())
@@ -16757,11 +16846,104 @@ TEXT_PT = {"song": 24, "artist": 16.5, "album": 13, "facts": 10.5, "status": 10,
            "show-title": 13.5, "show-sub": 10.5, "show-next": 10.5, "pic": 96}
 
 
+ZOOM = 1.0  # Windows: the whole window drawn this much bigger (a 4K screen at 100 %: 2), see _decide_zoom
+
+
+def _decide_zoom(settings: dict) -> float:
+    """Windows only. GTK there takes its scale from Windows' own setting: a 4K screen left at 100 % (more room
+    on the desktop) gets everything at half the size it has on the same screen under Linux (at 2x), tiny text
+    and buttons, the cover not filling the window as it should. So the app zooms itself: the screen's height
+    over 1080 (full HD, what everything is made for), in quarters, never below 1. The setting "zoom" or
+    RADIO_BEAT_ZOOM overrides it."""
+    want = os.environ.get("RADIO_BEAT_ZOOM") or settings.get("zoom")
+    if want:
+        try:
+            return max(0.5, min(4.0, float(want)))
+        except ValueError:
+            pass
+    if not WIN:
+        return 1.0
+    mons = Gdk.Display.get_default().get_monitors()
+    best = None
+    for i in range(mons.get_n_items()):
+        m = mons.get_item(i)
+        g = m.get_geometry()
+        if best is None or (g.x, g.y) == (0, 0):  # (Windows' main screen is the one at 0,0)
+            best = m
+            if (g.x, g.y) == (0, 0):
+                break
+    if best is None:
+        return 1.0
+    h = best.get_geometry().height  # (in GTK's units: already over Windows' own scale)
+    return max(1.0, round(h / 1080 * 4) / 4) if h >= 1400 else 1.0
+
+
+class ZoomBin(Gtk.Widget):
+    """Its one child laid out ZOOM times smaller and drawn ZOOM times bigger: the same layout as on a full-HD
+    screen, sharp at the screen's own pixels (the textures made for it count ZOOM in their scale)."""
+
+    def __init__(self, child, z: float):
+        super().__init__(hexpand=True, vexpand=True)
+        self.z, self.child = z, child
+        child.set_parent(self)
+
+    def do_measure(self, orientation, for_size):
+        mn, nat, _, _ = self.child.measure(orientation, -1 if for_size < 0 else int(for_size / self.z))
+        return math.ceil(mn * self.z), math.ceil(nat * self.z), -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        self.child.allocate(max(1, round(width / self.z)), max(1, round(height / self.z)), -1,
+                            Gsk.Transform().scale(self.z, self.z))
+
+    def do_snapshot(self, snap):
+        self.snapshot_child(self.child, snap)
+
+    def do_dispose(self):
+        if self.child is not None:
+            self.child.unparent()
+            self.child = None
+
+
+class _ZoomPopover(Gtk.Popover):
+    """A popover whose child is zoomed (ZoomBin); get_child() gives the child itself, as without a zoom."""
+
+    def __init__(self, child=None, **kw):
+        super().__init__(**kw)
+        self._inner = child
+        Gtk.Popover.set_child(self, ZoomBin(child, ZOOM))
+
+    def get_child(self):
+        return self._inner
+
+
+def popover(child=None, **kw):
+    return _ZoomPopover(child=child, **kw) if ZOOM != 1 else Gtk.Popover(child=child, **kw)
+
+
+def _zoom_measures() -> None:
+    """Zoomed: where the app's own code measures against the window (compute_bounds(win), a point from the
+    window), it means the window's content, in the units everything is laid out in, not the window's own
+    (ZOOM times bigger). Only Python's calls change; GTK's own don't come through here."""
+    def unwin(w):
+        c = w.get_content() if isinstance(w, Window) else None
+        return c if c is not None else w  # (no content yet, while the window is being made: itself)
+    bounds, point, transform = Gtk.Widget.compute_bounds, Gtk.Widget.compute_point, Gtk.Widget.compute_transform
+    Gtk.Widget.compute_bounds = lambda self, target: bounds(unwin(self), unwin(target))
+    Gtk.Widget.compute_point = lambda self, target, pt: point(unwin(self), unwin(target), pt)
+    Gtk.Widget.compute_transform = lambda self, target: transform(unwin(self), unwin(target))
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Rádio Beat" + (f" – {EDITION}" if EDITION else ""),
                          default_width=420, default_height=620)
         self.app = app
+        global ZOOM
+        ZOOM = _decide_zoom(app.settings)
+        if ZOOM != 1:
+            _zoom_measures()
+            self.set_default_size(round(420 * ZOOM), round(620 * ZOOM))
+            print(f"Rádio Beat: zvětšení {ZOOM:g}x (obrazovka s malým měřítkem Windows)", file=sys.stderr)
         self.set_icon_name(APP_ID)
         self._scale = 1.0
         self._glass_buttons: list = []  # extra glass buttons (back, HRÁLO's): sized with the window
@@ -17058,7 +17240,7 @@ class Window(Adw.ApplicationWindow):
         self.day_fit = Gtk.ScrolledWindow(child=self.day_text, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                           vscrollbar_policy=Gtk.PolicyType.NEVER, hexpand=True, vexpand=True)
         dglass.append(self.day_fit)
-        self.day_pop = Gtk.Popover(child=dglass, has_arrow=False, position=Gtk.PositionType.LEFT, autohide=False,
+        self.day_pop = popover(child=dglass, has_arrow=False, position=Gtk.PositionType.LEFT, autohide=False,
                                    can_focus=False)
         self.day_pop.add_css_class("glass-menu")
         self.day_pop.set_can_target(False)
@@ -17074,7 +17256,7 @@ class Window(Adw.ApplicationWindow):
         self.names_scroll = Gtk.ScrolledWindow(child=self.names_list, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                                vscrollbar_policy=Gtk.PolicyType.EXTERNAL, hexpand=True, vexpand=True)
         nglass.append(self.names_scroll)
-        self.names_pop = Gtk.Popover(child=nglass, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False,
+        self.names_pop = popover(child=nglass, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False,
                                      can_focus=False)
         self.names_pop.add_css_class("glass-menu")
         self.names_pop.set_parent(self.clock)
@@ -17095,7 +17277,7 @@ class Window(Adw.ApplicationWindow):
         self.song_scroll = Gtk.ScrolledWindow(child=self.song_list, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                               vscrollbar_policy=Gtk.PolicyType.EXTERNAL, hexpand=True, vexpand=True)
         sglass.append(self.song_scroll)
-        self.song_pop = Gtk.Popover(child=sglass, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False,
+        self.song_pop = popover(child=sglass, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False,
                                     can_focus=False)
         self.song_pop.add_css_class("glass-menu")
         self.song_pop.set_parent(self.clock)
@@ -17110,7 +17292,7 @@ class Window(Adw.ApplicationWindow):
         self.sky_scroll = Gtk.ScrolledWindow(child=self.sky_list, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                              vscrollbar_policy=Gtk.PolicyType.EXTERNAL, hexpand=True, vexpand=True)
         kglass.append(self.sky_scroll)
-        self.sky_pop = Gtk.Popover(child=kglass, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False,
+        self.sky_pop = popover(child=kglass, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False,
                                    can_focus=False)
         self.sky_pop.add_css_class("glass-menu")
         self.sky_pop.set_parent(self.clock)
@@ -17468,7 +17650,7 @@ class Window(Adw.ApplicationWindow):
         qglass.radius = 16.0
         qglass.mirrors = [pill]  # the pill seen through its glass upside down
         qglass.append(self.quality_fit)
-        self.quality_pop = Gtk.Popover(child=qglass, has_arrow=False, position=Gtk.PositionType.TOP)
+        self.quality_pop = popover(child=qglass, has_arrow=False, position=Gtk.PositionType.TOP)
         self._watch_pop(self.quality_pop)
         self.quality_pop.add_css_class("glass-menu")
         # hung from the tab, not the pill: a popover parented to the (homogeneous) pill box counts in its width
@@ -17579,19 +17761,41 @@ class Window(Adw.ApplicationWindow):
         else:
             self.fullscreen()
 
-    CLOSE_TIP = {True: "Zmenšit do okna (z okna se pak zavírá do oznamovací oblasti; dvojklik v okně: zpět přes "
-                       "celou obrazovku)", False: "Zavřít (hraje dál v oznamovací oblasti)"}
+    CLOSE_TIP = ({True: "Zmenšit do okna v rohu (z okna se pak schová na hlavní panel; dvojklik v okně: zpět přes "
+                        "celou obrazovku)", False: "Schovat na hlavní panel (hraje dál; vypnout: tlačítko stop)"}
+                 if WIN else
+                 {True: "Zmenšit do okna (z okna se pak zavírá do oznamovací oblasti; dvojklik v okně: zpět přes "
+                        "celou obrazovku)", False: "Zavřít (hraje dál v oznamovací oblasti)"})
 
     def on_fullscreened(self, *_):
         full = self.is_fullscreen()
         (self.add_css_class if full else self.remove_css_class)("full")
+        if WIN and not full:  # (once Windows has given it its window size)
+            size = (round(420 * ZOOM), round(620 * ZOOM))
+            for ms in (150, 600):
+                GLib.timeout_add(ms, lambda: (win_to_corner(size), False)[1])
         if getattr(self, "close_btn", None):
             self.close_btn.set_tooltip_text(self.CLOSE_TIP[full])
 
     COMPACT_W, COMPACT_H = 1000, 640  # a window smaller than this, not in full screen (KDE's above the tray): compact
 
+    # (zoomed: the app's own code sees the window in the zoomed units its content is laid out in)
+    def get_width(self):
+        return round(Gtk.Widget.get_width(self) / ZOOM)
+
+    def get_height(self):
+        return round(Gtk.Widget.get_height(self) / ZOOM)
+
+    def set_content(self, content):
+        self._content = content
+        Adw.ApplicationWindow.set_content(self, ZoomBin(content, ZOOM) if ZOOM != 1 else content)
+
+    def get_content(self):
+        return getattr(self, "_content", None) or Adw.ApplicationWindow.get_content(self)
+
     def do_size_allocate(self, width, height, baseline):
         Adw.ApplicationWindow.do_size_allocate(self, width, height, baseline)
+        width, height = round(width / ZOOM), round(height / ZOOM)
         compact = not self.is_fullscreen() and (width < self.COMPACT_W or height < self.COMPACT_H)
         if compact != getattr(self, "compact", False):
             self.compact = compact
@@ -18136,7 +18340,7 @@ class Window(Adw.ApplicationWindow):
         sc = Gtk.ScrolledWindow(child=lst, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                 vscrollbar_policy=Gtk.PolicyType.EXTERNAL, hexpand=True, vexpand=True)
         g.append(sc)
-        pop = Gtk.Popover(child=g, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False, can_focus=False)
+        pop = popover(child=g, has_arrow=False, position=Gtk.PositionType.BOTTOM, autohide=False, can_focus=False)
         pop.add_css_class("glass-menu")
         pop.set_parent(self.clock)
         pop.set_can_target(False)
@@ -19930,7 +20134,13 @@ class Window(Adw.ApplicationWindow):
         return False
 
     def on_close(self, *_):
-        if self.app.tray is None:  # no tray icon to bring it back (Windows): closing quits
+        if WIN:  # no tray there: to the taskbar, playing on (as into the tray on Linux); the stop button quits
+            if self.is_fullscreen():
+                self.unfullscreen()
+            else:
+                self.minimize()
+            return True
+        if self.app.tray is None:  # no tray icon to bring it back: closing quits
             self.app.quit_all()
             return True
         self.set_visible(False)  # keeps playing; the tray icon brings it back
@@ -20222,6 +20432,8 @@ class App(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        if WIN:
+            threading.Thread(target=win_listen, args=(lambda: (self.show_window(), False)[1],), daemon=True).start()
         threading.Thread(target=self._gpu_watch, daemon=True).start()
         threading.Thread(target=self._background, daemon=True).start()
         threading.Thread(target=self._names_ahead, daemon=True).start()
@@ -21551,7 +21763,7 @@ class App(Adw.Application):
             try:
                 from gi.repository import GdkPixbuf
                 native = win.get_native()
-                k = native.get_surface().get_scale() if hasattr(native.get_surface(), "get_scale") else win.get_scale_factor()
+                k = (native.get_surface().get_scale() if hasattr(native.get_surface(), "get_scale") else win.get_scale_factor()) * ZOOM
                 w, h = win.get_width(), win.get_height()
                 snap = Gtk.Snapshot()
                 snap.scale(k, k)
@@ -23001,8 +23213,11 @@ def start_log() -> None:
 
 
 if __name__ == "__main__":
+    _restart = any(a.startswith("--after=") or a in ("--restarted", "--hidden") for a in sys.argv)
     for _a in [a for a in sys.argv if a.startswith("--after=")]:  # (restarted: the old one quits meanwhile)
         sys.argv.remove(_a)
         time.sleep(float(_a.split("=", 1)[1] or 0))
+    if WIN and not _restart and win_hand_over():
+        sys.exit(0)  # (the one running shows its window)
     start_log()
     sys.exit(App().run(sys.argv))
