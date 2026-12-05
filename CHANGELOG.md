@@ -4,6 +4,8 @@
 
 ## 0.47 — Mikrofon
 
+- **0.47.8** (2026-12-05) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 31 nových písní, alb a kapel z historie dostalo český překlad, 36 překlad nepotřebuje
+
 - **0.47.7** (2026-12-04) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 71 nových písní, alb a kapel z historie dostalo český překlad, 39 překlad nepotřebuje
 
 - **0.47.6** (2026-12-04) Po každém startu hlasitost aplikace 30 % (mikrofon tak porovnává vždy stejně). Když rádio po startu slyšet není, dvojí stisk SXFI (zelená/zelená → bílá/oranžová → zelená/zelená, 2 s mezi stisky, 10 s mezi dvojicemi) se opakuje jen do chvíle, kdy je rádio zase slyšet (mikrofon poslouchá mezi dvojicemi), nejvýš 10×; když hraje, nemačká se nic
