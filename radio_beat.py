@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.20"
+APP_VERSION = "0.49.21"
 
 import collections
 import ctypes
@@ -1153,9 +1153,9 @@ def title_spellings(song: str) -> list[str]:
     return out
 
 
-def _undated_albums_year(artist: str, recs: list) -> str:
-    """The earliest year Deezer gives the albums (by this artist, of the same name) that the song's recordings
-    are on with no date in MusicBrainz; '' when none."""
+def _undated_albums_year(artist: str, song: str, recs: list) -> str:
+    """The earliest year Deezer gives the albums (by this artist, of the same name, with the song on them) that
+    the song's recordings are on with no date in MusicBrainz; '' when none."""
     titles = list(dict.fromkeys(x["title"] for r in recs for x in r.get("releases", [])
                                 if not x.get("date") and x.get("title")))[:4]
     who, best = norm(first_artist(artist)), ""
@@ -1177,9 +1177,17 @@ def _undated_albums_year(artist: str, recs: list) -> str:
                     (have.startswith(want[:12]) or want.startswith(have[:12])):
                 continue
             try:
-                year = (_json(f"https://api.deezer.com/album/{al['id']}").get("release_date") or "")[:4]
+                got = _json(f"https://api.deezer.com/album/{al['id']}")
             except (OSError, ValueError):
                 continue
+            # only an album with the song on it: a 2-in-1 reissue's name cut at its "/" names the other album
+            # (Uriah Heep's "Weep in Silence", on "Demons and Wizards / High and Mighty", took Demons and
+            # Wizards' 1972; it's on High and Mighty, 1976)
+            tracks = [same_title(re.sub(r"\s*[(\[].*?[)\]]|\s+-\s+.*", "", x.get("title", "")))
+                      for x in (got.get("tracks") or {}).get("data", [])]
+            if same_title(song) not in tracks:
+                continue
+            year = (got.get("release_date") or "")[:4]
             if year.isdigit() and year >= "1950" and (not best or year < best):
                 best = year
     return best
@@ -1200,7 +1208,7 @@ def _artist_died(recs: list, a: str) -> str:
 def song_facts(artist: str, song: str) -> str:
     """'First released 8 November 1971 · Recorded at Olympic Studios, London', what MusicBrainz knows (may be
     ''), remembered per song."""
-    key = f"4|{norm(first_artist(artist))}|{norm(song)}"  # (4: undated albums' years, after the artist's death)
+    key = f"5|{norm(first_artist(artist))}|{norm(song)}"  # (5: undated albums with the song on them)
     try:
         with open(FACTS_CACHE) as f:
             cache = json.load(f)
@@ -1275,7 +1283,7 @@ def song_facts(artist: str, song: str) -> str:
     # older (the user: under communism a dead singer's songs came out again only after 1989).
     died = ""
     if first:
-        older = _undated_albums_year(artist, recs)
+        older = _undated_albums_year(artist, song, recs)
         if older and older < first[:4]:
             first = older
         died = _artist_died(recs, a)

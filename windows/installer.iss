@@ -20,6 +20,12 @@ UninstallDisplayIcon={app}\radiobeat.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; the Rádio Beat logo instead of Inno Setup's box of CDs: from logo-hd.png at every screen scale (100-250 %),
+; so it stays sharp on a 4K screen at any Windows scaling
+WizardImageFile=wizard-big-100.bmp,wizard-big-125.bmp,wizard-big-150.bmp,wizard-big-175.bmp,wizard-big-200.bmp,wizard-big-225.bmp,wizard-big-250.bmp
+WizardSmallImageFile=wizard-small-55.bmp,wizard-small-69.bmp,wizard-small-83.bmp,wizard-small-97.bmp,wizard-small-110.bmp,wizard-small-124.bmp,wizard-small-138.bmp
+WizardImageStretch=no
+WizardImageBackColor=$FEFEFE
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
