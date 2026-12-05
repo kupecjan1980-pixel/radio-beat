@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.6** (2026-12-05) Listiny ostré (kreslené v plném rozlišení obrazovky, dřív roztažené); místa Měsíce jedno po druhém začínají holou fotkou Měsíce, do které se první místo prolne (žádné bliknutí se všemi názvy), na přivrácené i odvrácené straně; „viditelná / přivrácená strana“ v popisech
+
 - **0.49.5** (2026-12-05) Listiny k pozemku na Měsíci přesně jako fotky z telefonu (soubory beze změny, nic rozmazaného ani přeuloženého); mapa, vyfocená bokem, se otočí jen při zobrazení
 
 - **0.49.4** (2026-12-05) Okno o Měsíci: nejdřív Úkazy na obloze, pak Měsíc se všemi názvy a bez nich (přivrácená strana, pak odvrácená, každý 5 s s prolnutím), pak pozemek MUDr. Jana Jahody s listinami, pak všechna místa Měsíce jedno po druhém, nakonec zbytek. Listiny jako původní fotky z telefonu v plné kvalitě

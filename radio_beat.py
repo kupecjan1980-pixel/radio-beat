@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.5"
+APP_VERSION = "0.49.6"
 
 import collections
 import ctypes
@@ -14007,7 +14007,7 @@ def moon_face_set(data: bytes, ai: bool = False, face: dict = None) -> bool:
 # What's on the near side: (Czech name, Latin name, latitude north, longitude east, how big, a word on it).
 MOON_MARIA = (
     ("Oceán bouří", "Oceanus Procellarum", 18.4, -57.4, "asi 2 600 km",
-     "Největší měsíční „moře“ a jediné zvané oceán: čedičová pláň přes celý západ přivrácené strany, asi "
+     "Největší měsíční „moře“ a jediné zvané oceán: čedičová pláň přes celý západ viditelné / přivrácené strany, asi "
      "4 miliony km²."),
     ("Moře dešťů", "Mare Imbrium", 32.8, -15.6, "asi 1 150 km",
      "Lávou zalitá pánev po dopadu planetky před 3,9 miliardy let; lemují ho Apeniny, Alpy, Kavkaz, Karpaty a Jura."),
@@ -14057,7 +14057,7 @@ MOON_WATERS = (
     ("Záliv duhy", "Sinus Iridum", 44.1, -31.5, "asi 240 km",
      "Půlkruh pohoří Jura na okraji Moře dešťů, zbytek zatopeného kráteru."),
     ("Záliv středu", "Sinus Medii", 2.4, 1.7, "asi 290 km",
-     "Střed přivrácené strany: odtud je Země stále skoro přímo nad hlavou."),
+     "Střed viditelné / přivrácené strany: odtud je Země stále skoro přímo nad hlavou."),
     ("Záliv veder", "Sinus Aestuum", 10.9, -8.8, "asi 300 km",
      "Tmavá pláň mezi kráterem Eratosthenes a Apeninami."),
     ("Záliv rosy", "Sinus Roris", 54.0, -56.6, "asi 200 km",
@@ -14083,13 +14083,13 @@ MOON_CRATERS = (
     ("Kepler", "", 8.1, -38.0, "32 km",
      "Malý jasný kráter s paprsky v Oceánu bouří; po Johannesu Keplerovi, který dráhy planet počítal v Praze."),
     ("Aristarchus", "", 23.7, -47.4, "40 km",
-     "Nejjasnější místo přivrácené strany, svítí i v popelavém svitu; vedle něj se vine Schröterovo údolí."),
+     "Nejjasnější místo viditelné / přivrácené strany, svítí i v popelavém svitu; vedle něj se vine Schröterovo údolí."),
     ("Plato", "", 51.6, -9.4, "asi 100 km",
      "Kráter s tmavým, lávou zalitým rovným dnem na severním břehu Moře dešťů."),
     ("Archimedes", "", 29.7, -4.0, "asi 82 km",
      "Největší kráter v Moři dešťů, dno zalité lávou."),
     ("Clavius", "", -58.4, -14.4, "asi 230 km",
-     "Jeden z největších kráterů přivrácené strany, s obloukem menších kráterů na dně; roku 2020 tu létající "
+     "Jeden z největších kráterů viditelné / přivrácené strany, s obloukem menších kráterů na dně; roku 2020 tu létající "
      "observatoř SOFIA našla molekuly vody na osvětleném povrchu."),
     ("Ptolemaeus", "", -9.2, -1.8, "asi 153 km",
      "Obrovská valová rovina s hladkým dnem u středu kotouče; s krátery Alphonsus a Arzachel tvoří nápadnou řadu."),
@@ -14144,7 +14144,7 @@ MOON_CRATERS = (
     ("Pythagoras", "", 63.5, -62.8, "asi 140 km",
      "Hluboký kráter u severozápadního okraje s dvojitou středovou horou."),
     ("Bailly", "", -66.5, -69.1, "asi 300 km",
-     "Největší kráter přivrácené strany; u jihozápadního okraje je ale vidět silně zkreslený."),
+     "Největší kráter viditelné / přivrácené strany; u jihozápadního okraje je ale vidět silně zkreslený."),
 )
 MOON_MOUNTS = (
     ("Apeniny", "Montes Apenninus", 18.9, -3.7, "600 km",
@@ -14226,7 +14226,7 @@ MOON_FAR_SEAS = (
      "1968 z Apolla 8."),
     ("Moře důmyslu", "Mare Ingenii", -33.7, 163.5, "asi 320 km",
      "Tmavá láva ve starých kráterech na okraji pánve Jižní pól–Aitken; přes ni se vinou světlé víry, jako je "
-     "Reiner Gamma na přivrácené straně."),
+     "Reiner Gamma na viditelné / přivrácené straně."),
     ("Moře východní", "Mare Orientale", -19.4, -92.8, "pánev 930 km",
      "Odtud je vidět na samém pravém okraji: nejmladší velká pánev Měsíce, stará asi 3,8 miliardy let, se třemi "
      "prstenci hor."),
@@ -14256,7 +14256,7 @@ MOON_FAR_CRATERS = (
      "Pánev s rovným dnem a řetízkem malých kráterů; po Dmitriji Mendělejevovi, tvůrci periodické tabulky prvků."),
     ("Daedalus", "", -5.9, 179.4, "93 km",
      "Skoro přesně uprostřed odvrácené strany. Ta není temná: Slunce na ni svítí stejně dlouho jako na "
-     "přivrácenou, jen ze Země ji nikdy nevidíme. Měsíc tu stíní rádiový šum ze Země, proto se o tomto místě "
+     "viditelnou / přivrácenou, jen ze Země ji nikdy nevidíme. Měsíc tu stíní rádiový šum ze Země, proto se o tomto místě "
      "uvažuje pro radioteleskop."),
     ("Icarus", "", -5.3, -173.2, "asi 95 km",
      "Soused Daedala s nezvykle vysokou středovou horou, vyšší než jeho val."),
@@ -14563,6 +14563,7 @@ def moon_map_draw(cr, which: str, w: float, h: float) -> list:
 # then with all its names 5 s, then each place on its own 5 s -- a circle round it, an arrow to it and its name and
 # story big beside the Moon -- one after another until all are shown. Each change a 1 s cross-fade.
 MOON_SHOW_STEP, MOON_SHOW_FADE = 5.0, 1.0  # the Moon alone and with all names: 5 s each; the fades
+MOON_SHOW_BARE = 3.0  # the Moon alone before a map's places
 MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its story is (the user: time to read)
 
 
@@ -14579,7 +14580,7 @@ MOON_CERTS = (
      "Dennis M. Hope, „The Head Cheese“ (Hlava sýra), a jako majitel MUDr. Jan Jahoda. Lunární velvyslanectví "
      "funguje od roku 1980; Měsíc je jedním z 54 „Suverénních světů naděje“."),
     ("map.jpg", "Lunar Map – mapa s\u00a0pozemkem",
-     "Mapa přivrácené strany Měsíce se souřadnicemi pozemku: Area Juliet-5 / Quadrant Charlie, LOT # 374/0934, "
+     "Mapa viditelné / přivrácené strany Měsíce se souřadnicemi pozemku: Area Juliet-5 / Quadrant Charlie, LOT # 374/0934, "
      "017 čtverců na jih a 022 na východ od severozápadního rohu mapy, přibližně 20–\u206024° jižní šířky a "
      "30–\u206034° západní délky."),
 )
@@ -14673,17 +14674,24 @@ def _draw_cert(cr, path: str, x: float, y: float, bw: float, bh: float) -> None:
         iw, ih = full[1], full[2]
         turn = iw > ih  # (the map was photographed sideways: turned upright here, the file stays as it was taken)
         k = min(bw / ih, bh / iw) if turn else min(bw / iw, bh / ih)
-        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(1, round(iw * k)), max(1, round(ih * k)), True)
+        dev = max(1.0, cr.user_to_device_distance(1.0, 0.0)[0])  # (the screen's pixels per point: 2 on a 4K one)
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(1, round(iw * k * dev)), max(1, round(ih * k * dev)),
+                                                     True)
         if turn:
             pb = pb.rotate_simple(GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE)
     except (GLib.Error, TypeError):
         return
-    px, py = x + (bw - pb.get_width()) / 2, y + (bh - pb.get_height()) / 2
-    cr.rectangle(px + 6, py + 8, pb.get_width(), pb.get_height())
+    pw, ph = pb.get_width() / dev, pb.get_height() / dev
+    px, py = x + (bw - pw) / 2, y + (bh - ph) / 2
+    cr.rectangle(px + 6, py + 8, pw, ph)
     cr.set_source_rgba(0, 0, 0, 0.5)
     cr.fill()
-    Gdk.cairo_set_source_pixbuf(cr, pb, px, py)
+    cr.save()  # (drawn pixel for pixel: made at the screen's size, not stretched up to it)
+    cr.translate(px, py)
+    cr.scale(1 / dev, 1 / dev)
+    Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
     cr.paint()
+    cr.restore()
 
 
 def draw_doctor_strawberry(cr, cx: float, cy: float, size: float) -> None:
@@ -15013,7 +15021,9 @@ class MoonMap(Gtk.Widget):
         super().__init__(**kw)
         self.which, self.w, self.h = which, w, h
         self.spots = moon_map_spots(which, w, h)
-        self.intro = 0  # (the Moon alone and with all names: on the overview page before, MoonOverview)
+        # before the places: the Moon alone (MOON_SHOW_BARE s), then the first place fades in (the user: not a
+        # flash of all its names first); the father's plot starts at once
+        self.intro = 0 if which == "dad" else 1
         self.began = None  # monotonic s the show began; None: not playing (all names shown)
         self.first = 0  # the place the show starts its places at
         self._one = {}  # place index -> its overlay texture (the shown one and the next)
@@ -15030,7 +15040,7 @@ class MoonMap(Gtk.Widget):
     def _times(self) -> list:
         """Each step's start (s from the show's start) and, last, its end: the Moon alone, all names, each place
         left from self.first on."""
-        lens = [MOON_SHOW_STEP] * self.intro + [moon_place_seconds(self.spots[i]) for i in self._seq]
+        lens = [MOON_SHOW_BARE] * self.intro + [moon_place_seconds(self.spots[i]) for i in self._seq]
         out = [0.0]
         for n in lens:
             out.append(out[-1] + n)
@@ -15125,22 +15135,15 @@ class MoonMap(Gtk.Widget):
             step, fade = 0, 1.0
             if not self._seq:
                 return
-        if step is None:
-            snap.append_texture(full(), rect)
-            return
         bare = self._tex(k, "bare", lambda cr: moon_map_photo(cr, self.which, self.w, self.h))
         snap.append_texture(bare, rect)
-        if step == -2:
-            return
-        if step == -1:
-            snap.push_opacity(fade)
-            snap.append_texture(full(), rect)
-            snap.pop()
+        if step is None or step < 0:  # (not playing yet, sliding in, or its start: the Moon alone)
             return
         i = self._seq[step]
         if fade < 1.0 and not (step == 0 and self.intro == 0):  # out of what was before
             snap.push_opacity(1.0 - fade)
-            snap.append_texture(full() if step == 0 else self._one_tex(k, self._seq[step - 1], i), rect)
+            if step:  # (the first place fades in over the Moon alone)
+                snap.append_texture(self._one_tex(k, self._seq[step - 1], i), rect)
             snap.pop()
             snap.push_opacity(fade)
         snap.append_texture(self._one_tex(k, i), rect)
