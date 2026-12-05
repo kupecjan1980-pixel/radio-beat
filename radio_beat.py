@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.4"
+APP_VERSION = "0.49.5"
 
 import collections
 import ctypes
@@ -14578,7 +14578,7 @@ MOON_CERTS = (
      "Lunar Codes, Covenants and Restrictions: práva a povinnosti majitelů měsíčních pozemků. Podepsal Dr. "
      "Dennis M. Hope, „The Head Cheese“ (Hlava sýra), a jako majitel MUDr. Jan Jahoda. Lunární velvyslanectví "
      "funguje od roku 1980; Měsíc je jedním z 54 „Suverénních světů naděje“."),
-    ("map.jpg", "Lunar Map – mapa s pozemkem",
+    ("map.jpg", "Lunar Map – mapa s\u00a0pozemkem",
      "Mapa přivrácené strany Měsíce se souřadnicemi pozemku: Area Juliet-5 / Quadrant Charlie, LOT # 374/0934, "
      "017 čtverců na jih a 022 na východ od severozápadního rohu mapy, přibližně 20–\u206024° jižní šířky a "
      "30–\u206034° západní délky."),
@@ -14664,14 +14664,18 @@ def moon_map_spots(which: str, w: float, h: float) -> list:
 
 
 def _draw_cert(cr, path: str, x: float, y: float, bw: float, bh: float) -> None:
-    """A certificate's photo as big as fits the box (x, y, bw, bh), centred, with a thin shadow."""
+    """A certificate's photo as big as fits the box (x, y, bw, bh), centred, with a thin shadow; the phone's
+    photo itself, as it was taken (the user: no enhancing, no lower quality)."""
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import GdkPixbuf
     try:
         full = GdkPixbuf.Pixbuf.get_file_info(path)
         iw, ih = full[1], full[2]
-        k = min(bw / iw, bh / ih)
+        turn = iw > ih  # (the map was photographed sideways: turned upright here, the file stays as it was taken)
+        k = min(bw / ih, bh / iw) if turn else min(bw / iw, bh / ih)
         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(1, round(iw * k)), max(1, round(ih * k)), True)
+        if turn:
+            pb = pb.rotate_simple(GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE)
     except (GLib.Error, TypeError):
         return
     px, py = x + (bw - pb.get_width()) / 2, y + (bh - pb.get_height()) / 2
