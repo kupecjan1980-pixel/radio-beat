@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.22"
+APP_VERSION = "0.49.23"
 
 import collections
 import ctypes
@@ -48,6 +48,8 @@ import urllib.request
 # Windows (the Vojta / Adalbert troglodyte edition, 2026-12-05): the same app on Python, GTK 4 and mpv from MSYS2, packed by
 # windows/build.py; what only Linux has (PipeWire, the tray over D-Bus, the Sound Blaster X3) is off; AI pictures as on Linux
 WIN = sys.platform == "win32"
+NO_PACTL = ("jen v Linuxu (zvuk přes PipeWire/PulseAudio, ve Windows není)" if WIN
+            else "chybí pactl (zvukové nástroje PipeWire/PulseAudio)")
 EDITION = "Vojta / Adalbert troglodyte edition" if WIN else ""
 if WIN:
     # the bundled runtime's programs (mpv) found next to this Python; no console window for anything started
@@ -189,6 +191,33 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gsk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gio, Graphene, Gsk, Gtk, Pango  # noqa: E402
+
+if WIN:
+    # Windows' Pango falls back to another font for a character only among the families named: Oswald and Anton
+    # have no arrows, so ↓ ↑ → came out as boxes with their codes (the user's photo). Segoe UI Symbol after
+    # every family named here (CSS, font descriptions, attributes) has them.
+    _FALLBACK = "Segoe UI Symbol"
+
+    def _with_fallback(family: str) -> str:
+        return family if not family or "," in family else f"{family},{_FALLBACK}"
+    _fd_from_string, _fd_set_family, _attr_family = (Pango.FontDescription.from_string,
+                                                      Pango.FontDescription.set_family, Pango.attr_family_new)
+
+    def _from_string(text):
+        desc = _fd_from_string(text)
+        if desc.get_family():
+            _fd_set_family(desc, _with_fallback(desc.get_family()))
+        return desc
+    Pango.FontDescription.from_string = staticmethod(_from_string)
+    Pango.FontDescription.set_family = lambda self, family: _fd_set_family(self, _with_fallback(family))
+    Pango.attr_family_new = lambda family: _attr_family(_with_fallback(family))
+    _css_load = Gtk.CssProvider.load_from_data
+
+    def _css_with_fallback(self, data, *rest):
+        text = data.decode() if isinstance(data, (bytes, bytearray)) else data
+        text = re.sub(r"(font-family:\s*)([^;},]+?)(\s*[;}])", lambda m: f'{m[1]}{m[2]}, "{_FALLBACK}"{m[3]}', text)
+        return _css_load(self, text.encode(), *rest) if isinstance(data, (bytes, bytearray)) else _css_load(self, text, *rest)
+    Gtk.CssProvider.load_from_data = _css_with_fallback
 
 APP_ID = "local.hanis.RadioBeat"
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -1564,7 +1593,7 @@ def _trim_text(text: str) -> str:
         if len(out) + len(sentence) + 1 > ABOUT_LEN:
             break
         out = f"{out} {sentence}".strip()
-    return out or text[:ABOUT_LEN].rsplit(" ", 1)[0] + "…"
+    return out or (text[:ABOUT_LEN].rsplit(" ", 1)[0] + "…" if text else "")  # (nothing: nothing, not "…")
 
 
 ARTICLE_END = ("Reference", "Odkazy", "Externí odkazy", "Související články", "Literatura", "Poznámky",
@@ -1788,9 +1817,10 @@ def title_hand(key: str):
 def _about_cache_get(key: str):
     try:
         with open(ABOUT_CACHE) as f:
-            return json.load(f).get(key)
+            got = json.load(f).get(key)
     except (OSError, ValueError):
         return None
+    return None if got == "…" else got  # (a failed translation kept by older versions: looked up again)
 
 
 def _about_cache_put(key: str, text: str) -> None:
@@ -1811,7 +1841,7 @@ def _about_cache_put(key: str, text: str) -> None:
 
 def _wiki_about(query: str, title_ok, text_ok, langs=("cs", "en")) -> str | None:
     """The first Wikipedia summary (Czech; English translated) whose title and text pass; None: not reached."""
-    reached = False
+    reached = failed = False
     for lang in langs:
         try:
             hits = _wiki(f"https://{lang}.wikipedia.org/w/api.php?action=query&list=search"
@@ -1824,10 +1854,13 @@ def _wiki_about(query: str, title_ok, text_ok, langs=("cs", "en")) -> str | None
                                 f"{urllib.parse.quote(hit['title'].replace(' ', '_'))}")
                 extract = summary.get("extract", "")
                 if summary.get("type") != "disambiguation" and text_ok(extract):
-                    return _trim_text(extract) if lang == "cs" else _trim_text(to_czech(extract) or "")
+                    cz = extract if lang == "cs" else to_czech(extract)
+                    if cz:
+                        return _trim_text(cz)
+                    failed = True  # (the translation service out: not kept as none, asked again later)
         except (OSError, ValueError, KeyError):
             continue
-    return "" if reached else None
+    return "" if reached and not failed else None
 
 
 def given_name_about(name: str) -> str:
@@ -1870,10 +1903,10 @@ def song_about(artist: str, song: str) -> str:
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
-    if key in cache:
+    if key in cache and cache[key] != "…":  # ("…": a failed translation kept by older versions: again)
         return cache[key]
     a, t = norm(first_artist(artist)), norm(song)
-    text, reached = "", False
+    text, reached, untranslated = "", False, False
     for lang, word in (("cs", "píseň"), ("en", "song")):
         try:
             q = urllib.parse.quote(f"{song} {first_artist(artist)} {word}")
@@ -1887,14 +1920,18 @@ def song_about(artist: str, song: str) -> str:
                                 f"{urllib.parse.quote(hit['title'].replace(' ', '_'))}")
                 extract = summary.get("extract", "")
                 if a and a in norm(extract):
-                    text = _trim_text(extract) if lang == "cs" else _trim_text(to_czech(extract) or "")
+                    cz = extract if lang == "cs" else to_czech(extract)
+                    if not cz:
+                        untranslated = True  # (the translation service out: not kept, asked again later)
+                        continue
+                    text = _trim_text(cz)
                     break
         except (OSError, ValueError, KeyError):
             continue
         if text:
             break
-    if not reached:
-        return ""  # offline: asked again next time
+    if not reached or (untranslated and not text):
+        return ""  # offline, or not translated: asked again next time
     cache[key] = text
     try:
         os.makedirs(os.path.dirname(ABOUT_CACHE), exist_ok=True)
@@ -2135,6 +2172,23 @@ class History:
                     pass
                 self.db.execute("PRAGMA user_version = 8")
 
+    def new_songs_per_day(self, days: int = 30) -> float | None:
+        """How many songs a day the station played for the first time, over the last `days` days (each brings a
+        cover to enhance); None when the history is shorter than a week. Counted again after 10 minutes."""
+        now = time.time()
+        memo = getattr(self, "_new_per_day", None)
+        if memo and now - memo[0] < 600:
+            return memo[1]
+        self._new_per_day = (now, None)
+        with self.lock:
+            first, = self.db.execute("SELECT MIN(at) FROM plays").fetchone()
+            if not first or now - first < 7 * 86400:
+                return None
+            since = max(first, now - days * 86400)
+            n, = self.db.execute("SELECT COUNT(*) FROM (SELECT MIN(at) AS f FROM plays GROUP BY lower(artist), "
+                                 "lower(title)) WHERE f >= ?", (since,)).fetchone()
+        self._new_per_day = (now, n / ((now - since) / 86400))
+        return self._new_per_day[1]
     def play(self, artist: str, title: str, show: str | None, host: str | None) -> None:
         import sqlite3
         now = time.time()
@@ -5618,15 +5672,18 @@ class Enhancer:
             # and for how long, at the pace pictures have come so far (since the oldest one kept; the user, for
             # fun: "good for thousands of years?" - at ~225 a day, decades; fewer new ones come as songs repeat)
             age = (time.time() - self._cache_oldest()) / 86400
-            if age >= 3:
-                per_day = here / age
+            per_day, what = (here / age if age >= 3 else None), "nových obrázků"
+            if per_day is None and getattr(self, "history", None):  # (a new computer: its pictures came from the
+                per_day, what = self.history.new_songs_per_day(), "nových skladeb"  # others all at once: the
+                # station's new songs a day, a cover each)
+            if per_day:
                 years = (n - here) / per_day / 365.25
                 left = (f"zhruba {round(years):.0f} let" if years >= 5 else f"zhruba {years:.1f} roku")
                 # and which year that is (the user: 37 years -> 2026 + 37 = 2063)
                 until = time.localtime(time.time() + years * 365.25 * 86400).tm_year if years < 5000 else None
                 if until:
                     left += f" (do roku {until})"
-                room += (f" a při dosavadním tempu (asi {round(per_day):.0f} nových obrázků denně) by stačilo na "
+                room += (f" a při dosavadním tempu (asi {round(per_day):.0f} {what} denně) by stačilo na "
                          f"{left}")
         room = room.replace("zhruba 1 let", "zhruba rok")
         return (f"Mezipaměť: {pics}; zabírají {_size(self.cache_used)} z vyhrazených "
@@ -6313,6 +6370,22 @@ class CacheShare:
             self._shot_at = time.monotonic()
         except (OSError, ValueError):
             pass
+
+    def send_shot_now(self, name: str) -> None:
+        """A picture of the window right away as logs/<id>.<name> on the hub (the song box's pages: what it
+        shows can be checked from there), from a thread of its own: the hub may be slow or away."""
+        if not self.screenshot or not self.on:
+            return
+        def go():
+            try:
+                base = self._hub_base()
+                jpg = self.screenshot() if base else None
+                if jpg:
+                    who = re.sub(r"[^A-Za-z0-9._-]", "-", f"{self.id}.{name}")[:80]
+                    self._hub(base, f"/radio-beat/v1/shot/{who}", jpg, timeout=120)
+            except (OSError, ValueError):
+                pass
+        threading.Thread(target=go, daemon=True).start()
 
     def _hub_round(self) -> None:
         """Pictures, plays and track info both ways with the hub; each kind from where it got to last time (the
@@ -18251,6 +18324,29 @@ class Window(Adw.ApplicationWindow):
         self.song_pop.popup()
         GLib.idle_add(lambda: (glass.queue_draw(), False)[1])
         GLib.idle_add(self._day_true, area, self.song_pop)
+        self._song_shots()
+
+    SONG_SHOTS = 6  # pages of the song box pictured for the hub at most, once a song (how it shows can be
+    # checked from there: the user asked for it after the band's text was missing on the DeskMini)
+
+    def _song_shots(self) -> None:
+        """Pictures of the song box for the hub, a page each (one when it opens by itself for 15 s: the next
+        page the next time), SONG_SHOTS at most a song, as <id>.song-1, -2, …"""
+        a = self.app
+        song = (a.artist_raw or "", a.song or "")
+        if getattr(self, "_shot_song", None) != song:
+            self._shot_song, self._shot_n = song, 0
+            print(f"Rádio Beat: okno o skladbě jde na hub: {song[0]} – {song[1]}", file=sys.stderr)
+        opened = self._shot_open = object()
+
+        def shoot():
+            if (not self.song_pop.get_mapped() or self._shot_open is not opened or self._shot_song != song
+                    or self._shot_n >= self.SONG_SHOTS):
+                return False
+            self._shot_n += 1
+            a.share.send_shot_now(f"song-{self._shot_n}")
+            return True
+        GLib.timeout_add_seconds(7, lambda: shoot() and (GLib.timeout_add_seconds(round(Pager.HOLD + Pager.SLIDE) + 1, shoot), False)[1])
 
     SKY_AUTO_PAGES = 1  # by itself that many pages at most a time (with the Moon's maps it has many): the next
     # hour it goes on where it stopped
@@ -20214,8 +20310,10 @@ class Window(Adw.ApplicationWindow):
         ram = sys.getsizeof(cells) + len(cells) * 64  # the lettering map: a set of cells (each a small tuple)
         return f"{what} · teď: {now} · paměť: GPU {mem_text(strips)} (zrcadlené pruhy), RAM {mem_text(ram)} (mapa písma)"
     def on_double(self, _gesture, n, x, y) -> None:
-        if n != 2 or self.is_fullscreen():
+        if n != 2 or (self.is_fullscreen() and not WIN):
             return  # full screen is left only by the close button (or F11/Esc), never by a stray double click
+            # (the user's parents got lost on the desktop); in Windows a double click leaves it too, like the
+            # close button (the user asked for it back there)
         w = self.pick(x, y, Gtk.PickFlags.DEFAULT)
         while w is not None and w is not self:
             if isinstance(w, (Gtk.Button, Gtk.MenuButton, Gtk.Scale, Adw.HeaderBar, ClockView)):
@@ -20462,6 +20560,7 @@ class App(Adw.Application):
         self.enhancer = Enhancer(on_status=self._enhance_status_changed, on_picture=self._picture_changed)
         self.enhancer.fix_level = self.settings.get("ai_fix", "strong")
         self.share = CacheShare(self.enhancer, self._share_changed, self.db)
+        self.enhancer.history = self.db  # (the pace of new covers, for the cache's years)
         self.share.screenshot = self.window_shot
         global TMDB_KEY
         TMDB_KEY = self.settings.get("tmdb_key", "") or tmdb_key_from_file()
@@ -21316,7 +21415,7 @@ class App(Adw.Application):
 
     def card_text(self) -> str:
         if not self.card.ok:
-            return "Vypnuto: chybí pactl (zvukové nástroje PipeWire/PulseAudio)"
+            return f"Vypnuto: {NO_PACTL}"
         if not self.card_on():
             return "Vypnuto: posuvník je vlastní hlasitost Rádia Beat"
         return f"Posuvník je hlasitost karty {self.card_name or 'zvukové karty'}: její knoflík hýbe i posuvníkem"
@@ -21604,7 +21703,7 @@ class App(Adw.Application):
     def optical_state(self) -> tuple[bool, str]:
         """(can wake now, why not / what) for the settings rows."""
         if not shutil.which("pactl"):
-            return False, "Nejde: chybí pactl (zvukové nástroje PipeWire/PulseAudio)"
+            return False, f"Nejde: {NO_PACTL}"
         sink = output_sink()
         card = spdif_card(sink) if sink else None
         if not card:
@@ -21889,6 +21988,17 @@ class App(Adw.Application):
             time.sleep(0.4)
         self._art_busy = False
 
+    @staticmethod
+    def _open_popovers(widget) -> list:
+        """The popovers shown inside `widget`, outermost first."""
+        out, c = [], widget.get_first_child()
+        while c is not None:
+            if isinstance(c, Gtk.Popover) and c.get_visible() and c.get_mapped():
+                out.append(c)
+            out += App._open_popovers(c)
+            c = c.get_next_sibling()
+        return out
+
     def window_shot(self) -> bytes | None:
         """A JPEG of the app's own window as it's drawn now (at the screen's own pixels), None when hidden. From any
         thread: the drawing is done on the main one."""
@@ -21904,6 +22014,19 @@ class App(Adw.Application):
                 snap = Gtk.Snapshot()
                 snap.scale(k, k)
                 Gtk.WidgetPaintable.new(win).snapshot(snap, w, h)
+                _, wx, wy = (0, 0, 0) if not hasattr(win, "get_surface_transform") else (0, *win.get_surface_transform())
+                for pop in self._open_popovers(win):  # (each on a surface of its own: not in the window's picture)
+                    try:
+                        surf = pop.get_surface()
+                        _, px, py = (0, *pop.get_surface_transform())
+                        x = surf.get_position_x() + px - wx
+                        y = surf.get_position_y() + py - wy
+                        snap.save()
+                        snap.translate(Graphene.Point().init(x, y))
+                        Gtk.WidgetPaintable.new(pop).snapshot(snap, pop.get_width(), pop.get_height())
+                        snap.restore()
+                    except Exception as e:
+                        print(f"Rádio Beat: obrázek okna: rámeček: {e}", file=sys.stderr)
                 node = snap.to_node()
                 if node is None:
                     return None
