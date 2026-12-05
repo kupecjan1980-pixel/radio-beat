@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.48.0"
+APP_VERSION = "0.48.1"
 
 import collections
 import ctypes
@@ -14210,7 +14210,7 @@ MOON_MAPS = (
                                          ("Odvrácená strana: nejvyšší bod", MOON_FAR_TOP, "mount"),
                                          ("Odvrácená strana: kde přistály sondy", MOON_FAR_LANDINGS, "landing"))),
 )
-MOON_INK = {"sea": (1.0, 0.90, 0.66), "water": (1.0, 0.82, 0.63), "crater": (1.0, 1.0, 1.0),
+MOON_INK = {"dad": (1.0, 0.36, 0.36), "sea": (1.0, 0.90, 0.66), "water": (1.0, 0.82, 0.63), "crater": (1.0, 1.0, 1.0),
             "mount": (0.75, 0.94, 0.69), "landing": (1.0, 0.62, 0.54), "basin": (0.72, 0.86, 1.0)}
 
 
@@ -14406,7 +14406,22 @@ def moon_map_draw(cr, which: str, w: float, h: float) -> list:
 # The map as a show (the user, 2026-12-05: the names are too small to read from the couch): the Moon alone 5 s,
 # then with all its names 5 s, then each place on its own 5 s -- a circle round it, an arrow to it and its name and
 # story big beside the Moon -- one after another until all are shown. Each change a 1 s cross-fade.
-MOON_SHOW_STEP, MOON_SHOW_FADE = 5.0, 1.0
+MOON_SHOW_STEP, MOON_SHOW_FADE = 5.0, 1.0  # the Moon alone and with all names: 5 s each; the fades
+MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its story is (the user: time to read)
+
+
+def moon_place_seconds(it: dict) -> float:
+    return min(MOON_SHOW_PLACE[1], max(MOON_SHOW_PLACE[0], 6.0 + len(it.get("text", "")) / 28))
+
+
+# The user's father, a retired doctor, owns a plot on the Moon (a lunar land certificate): shown first, in red,
+# with a strawberry in a doctor's coat and a stethoscope.
+MOON_DAD = {"name": "Pozemek pana doktora", "other": "", "style": "dad", "facts": "",
+            "head": "Náš pozemek na Měsíci", "lat": -22.0, "lon": -32.0,
+            "text": "Tady na Měsíci vlastní pan doktor, lékař v důchodu, svůj pozemek: Area Juliet 5, Quadrant "
+                    "Charlie, 017 čtverců na jih a 022 čtverců na východ, přibližně 20–\u206024° jižní šířky a 30–\u206034° "
+                    "západní délky, velký 1 akr (asi 4 047 m², skoro půl hektaru). Leží mezi Mořem oblaků a Mořem vláhy, na východním břehu Moře vláhy, kousek "
+                    "od kráterů Bullialdus a Gassendi."}
 
 
 def moon_map_photo(cr, which: str, w: float, h: float) -> None:
@@ -14432,6 +14447,10 @@ def moon_map_spots(which: str, w: float, h: float) -> list:
     R = min(w, h) / 2 - 2
     cx, cy = w / 2, h / 2
     out = []
+    if which == "seas":  # (the father's plot first)
+        la, lo = math.radians(MOON_DAD["lat"]), math.radians(MOON_DAD["lon"])
+        out.append(dict(MOON_DAD, x=cx + math.cos(la) * math.sin(lo) * R, y=cy - math.sin(la) * R,
+                        r=min(w, h) * 0.04))
     for head, rows, style in next(g for k, _t, g in MOON_MAPS if k == which):
         for name, latin, lat, lon, size, text in rows:
             la, lo = math.radians(lat), math.radians(lon - (180.0 if far else 0.0))
@@ -14455,6 +14474,127 @@ def moon_map_spots(which: str, w: float, h: float) -> list:
             out.append({"name": name, "other": moon_names(name, latin), "style": style, "head": head,
                         "text": text, "facts": facts, "x": cx + x * R, "y": cy - y * R, "r": r})
     return out
+
+
+def draw_doctor_strawberry(cr, cx: float, cy: float, size: float) -> None:
+    """A strawberry with a face, in a doctor's white coat, a stethoscope round its neck; `size` tall, centred."""
+    import cairo
+    s = size / 2
+    cr.save()
+    cr.translate(cx, cy + s * 0.05)
+
+    def berry():
+        cr.new_path()
+        cr.move_to(0, -s * 0.62)
+        cr.curve_to(s * 0.55, -s * 0.78, s * 0.95, -s * 0.45, s * 0.78, s * 0.05)
+        cr.curve_to(s * 0.62, s * 0.5, s * 0.25, s * 0.85, 0, s * 0.95)
+        cr.curve_to(-s * 0.25, s * 0.85, -s * 0.62, s * 0.5, -s * 0.78, s * 0.05)
+        cr.curve_to(-s * 0.95, -s * 0.45, -s * 0.55, -s * 0.78, 0, -s * 0.62)
+        cr.close_path()
+    # the berry
+    berry()
+    g = cairo.RadialGradient(-s * 0.25, -s * 0.35, s * 0.1, 0, 0, s * 1.0)
+    g.add_color_stop_rgb(0, 1.0, 0.42, 0.42)
+    g.add_color_stop_rgb(1, 0.78, 0.06, 0.12)
+    cr.set_source(g)
+    cr.fill_preserve()
+    cr.set_source_rgba(0.35, 0, 0.03, 0.9)
+    cr.set_line_width(s * 0.04)
+    cr.stroke()
+    # seeds (above the coat)
+    cr.set_source_rgb(1.0, 0.86, 0.35)
+    for sx, sy in ((-0.5, -0.3), (0.5, -0.32), (-0.62, -0.02), (0.62, 0.0), (-0.22, -0.45), (0.25, -0.47),
+                   (0.0, -0.18), (-0.38, -0.12), (0.4, -0.1)):
+        cr.save()
+        cr.translate(sx * s, sy * s)
+        cr.scale(1, 1.6)
+        cr.arc(0, 0, s * 0.028, 0, 2 * math.pi)
+        cr.restore()
+        cr.fill()
+    # the white coat over the lower half, a V at the neck showing the berry
+    cr.save()
+    berry()
+    cr.clip()
+    cr.new_path()
+    cr.move_to(-s, s * 0.08)
+    cr.line_to(-s * 0.16, s * 0.08)
+    cr.line_to(0, s * 0.5)
+    cr.line_to(s * 0.16, s * 0.08)
+    cr.line_to(s, s * 0.08)
+    cr.line_to(s, s)
+    cr.line_to(-s, s)
+    cr.close_path()
+    cr.set_source_rgb(0.97, 0.98, 1.0)
+    cr.fill()
+    cr.set_source_rgba(0.55, 0.6, 0.68, 1)  # lapels, the front edge, buttons, a pocket with a pen
+    cr.set_line_width(s * 0.03)
+    for path in (((-0.16, 0.08), (-0.3, 0.32), (0, 0.5)), ((0.16, 0.08), (0.3, 0.32), (0, 0.5)),
+                 ((0, 0.5), (0, 1.0))):
+        cr.move_to(path[0][0] * s, path[0][1] * s)
+        for px, py in path[1:]:
+            cr.line_to(px * s, py * s)
+        cr.stroke()
+    for by in (0.62, 0.76):
+        cr.arc(s * 0.06, by * s, s * 0.025, 0, 2 * math.pi)
+        cr.fill()
+    cr.rectangle(-s * 0.55, s * 0.4, s * 0.24, s * 0.2)
+    cr.stroke()
+    cr.set_source_rgb(0.2, 0.35, 0.8)
+    cr.rectangle(-s * 0.48, s * 0.3, s * 0.05, s * 0.16)
+    cr.fill()
+    cr.restore()
+    # the stethoscope: tubes round the neck, down to the chest piece
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    for lw, col in ((s * 0.09, (0.15, 0.15, 0.18)), (s * 0.055, (0.3, 0.32, 0.38))):
+        cr.set_source_rgb(*col)
+        cr.set_line_width(lw)
+        cr.move_to(-s * 0.42, -s * 0.02)
+        cr.curve_to(-s * 0.45, s * 0.35, s * 0.2, s * 0.4, s * 0.38, s * 0.2)
+        cr.stroke()
+        cr.move_to(s * 0.42, -s * 0.02)
+        cr.curve_to(s * 0.48, s * 0.12, s * 0.42, s * 0.18, s * 0.38, s * 0.2)
+        cr.stroke()
+        cr.move_to(s * 0.38, s * 0.2)
+        cr.curve_to(s * 0.4, s * 0.45, s * 0.5, s * 0.55, s * 0.45, s * 0.66)
+        cr.stroke()
+    cr.arc(s * 0.45, s * 0.72, s * 0.09, 0, 2 * math.pi)  # the chest piece
+    cr.set_source_rgb(0.82, 0.84, 0.88)
+    cr.fill_preserve()
+    cr.set_source_rgb(0.3, 0.32, 0.38)
+    cr.set_line_width(s * 0.03)
+    cr.stroke()
+    # the face
+    for ex in (-0.22, 0.22):
+        cr.arc(ex * s, -s * 0.3, s * 0.075, 0, 2 * math.pi)
+        cr.set_source_rgb(0.1, 0.05, 0.05)
+        cr.fill()
+        cr.arc(ex * s + s * 0.025, -s * 0.33, s * 0.025, 0, 2 * math.pi)
+        cr.set_source_rgb(1, 1, 1)
+        cr.fill()
+    cr.arc(0, -s * 0.2, s * 0.17, math.radians(25), math.radians(155))
+    cr.set_source_rgb(0.25, 0.02, 0.05)
+    cr.set_line_width(s * 0.045)
+    cr.stroke()
+    for ex in (-0.4, 0.4):  # rosy cheeks
+        cr.arc(ex * s, -s * 0.16, s * 0.07, 0, 2 * math.pi)
+        cr.set_source_rgba(1, 0.65, 0.7, 0.55)
+        cr.fill()
+    # the leaves and the stalk
+    cr.set_source_rgb(0.2, 0.62, 0.22)
+    for a in range(-80, 81, 32):
+        cr.save()
+        cr.translate(0, -s * 0.64)
+        cr.rotate(math.radians(a * 1.1))
+        cr.move_to(0, 0)
+        cr.curve_to(s * 0.14, -s * 0.05, s * 0.12, -s * 0.28, 0, -s * 0.34)
+        cr.curve_to(-s * 0.12, -s * 0.28, -s * 0.14, -s * 0.05, 0, 0)
+        cr.restore()
+        cr.fill()
+    cr.set_line_width(s * 0.07)
+    cr.move_to(0, -s * 0.7)
+    cr.curve_to(0, -s * 0.85, s * 0.08, -s * 0.92, s * 0.14, -s * 0.97)
+    cr.stroke()
+    cr.restore()
 
 
 def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> None:
@@ -14499,6 +14639,8 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
         lay.set_text(text, -1)
         return lay, color
 
+    pic = 0.0
+    dad = it["style"] == "dad"
     k = 1.0
     for _ in range(8):  # smaller till it fits the height
         parts = [(it["head"].upper(), U * 3.0 * k, "Oswald", False, (*ink, 0.85), U * 0.6 * k),
@@ -14507,10 +14649,10 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
             parts.append((it["other"], U * 3.3 * k, font, False, (1, 1, 1, 0.75), U * 0.6 * k))
         if it["facts"]:
             parts.append((it["facts"], U * 3.9 * k, font, True, (1, 1, 1, 0.92), U * 1.4 * k))
-        if it["text"]:
-            parts.append((it["text"], U * 4.3 * k, font, False, (1, 1, 1, 0.97), 0))
+        if it["text"]:  # (the father's plot: its story in red too)
+            parts.append((it["text"], U * 4.3 * k, font, False, (1.0, 0.66, 0.66, 1.0) if dad else (1, 1, 1, 0.97), 0))
         lays = [(layout(t, sz, fam, b, col), gap) for t, sz, fam, b, col, gap in parts]
-        total = sum(lay.get_pixel_extents()[1].height + gap for (lay, _c), gap in lays)
+        total = sum(lay.get_pixel_extents()[1].height + gap for (lay, _c), gap in lays) + pic * k
         if total <= h - U * 8:
             break
         k *= 0.9
@@ -14559,11 +14701,17 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
         cr.stroke_preserve()
         cr.set_source_rgba(*ink, 1.0)
         cr.fill()
+    if dad:  # the strawberry doctor, big, on the Moon beside the circle (away from the words)
+        size = U * 26
+        sx = x  # above the circle (the arrow comes from the side)
+        sy = min(max(y - r - size * 0.6, size / 2 + U), h - size / 2 - U)
+        draw_doctor_strawberry(cr, sx, sy, size)
+
 
 class MoonMap(Gtk.Widget):
     """In the Moon and Sun box: the Moon's map, a page of the box big. Shown as a show while its page is on screen
     (begin(), from the box's Pager): the Moon alone, then with all its names, then each place on its own, big
-    (MOON_SHOW_STEP s each, cross-faded); otherwise (scrolled to by hand) with all its names, as before. Its
+    (5 s, 5 s, a place 10-15 s, cross-faded); otherwise (scrolled to by hand) with all its names, as before. Its
     pictures are made on the processor (once for a size and a photo; a place's when it comes)."""
 
     _pics: dict = {}
@@ -14578,15 +14726,33 @@ class MoonMap(Gtk.Widget):
         self._one = {}  # place index -> its overlay texture (the shown one and the next)
         self._tick = None
         self._shown = None
+        self._seq = self._order()
+        self._t = self._times()
 
     def do_measure(self, orientation, for_size):
         n = self.w if orientation == Gtk.Orientation.HORIZONTAL else self.h
         return n, n, -1, -1
 
     # the show
+    def _times(self) -> list:
+        """Each step's start (s from the show's start) and, last, its end: the Moon alone, all names, each place
+        left from self.first on."""
+        lens = [MOON_SHOW_STEP, MOON_SHOW_STEP] + [moon_place_seconds(self.spots[i]) for i in self._seq]
+        out = [0.0]
+        for n in lens:
+            out.append(out[-1] + n)
+        return out
+
+    def _order(self) -> list:
+        """The places in the show, by index: from self.first on, but the father's plot always first."""
+        rest = list(range(self.first, len(self.spots)))
+        if self.spots and self.spots[0]["style"] == "dad" and self.first > 0:
+            rest = [0] + rest
+        return rest
+
     def anim_seconds(self) -> float:
         """How long the show runs from its start: the Moon alone, all names, each place left."""
-        return MOON_SHOW_STEP * (2 + len(self.spots) - self.first)
+        return self._times()[-1]
 
     def anim_done(self) -> bool:
         return self.began is not None and time.monotonic() - self.began >= self.anim_seconds() - 0.5
@@ -14594,6 +14760,8 @@ class MoonMap(Gtk.Widget):
     def begin(self) -> None:
         self.first = MoonMap._resume.get(self.which, 0) % max(1, len(self.spots))
         self.began = time.monotonic()
+        self._seq = self._order()
+        self._t = self._times()
         if self._tick is None:
             self._tick = self.add_tick_callback(self._step)
         self.queue_draw()
@@ -14607,26 +14775,26 @@ class MoonMap(Gtk.Widget):
         if self.began is None:
             return None, 1.0
         t = time.monotonic() - self.began
-        n = int(t // MOON_SHOW_STEP)
-        last = 1 + len(self.spots) - self.first
-        if n > last:
-            return last - 2, 1.0
-        return n - 2, min(1.0, (t - n * MOON_SHOW_STEP) / MOON_SHOW_FADE) if n else 1.0
+        times = self._t
+        n = next((i for i in range(len(times) - 1) if t < times[i + 1]), len(times) - 2)
+        n = min(n, len(self._seq) + 1)
+        return n - 2, min(1.0, (t - times[n]) / MOON_SHOW_FADE) if n else 1.0
 
     def _step(self, _w, _clock) -> bool:
         if not self.get_mapped():
             self._tick, self.began = None, None
             return GLib.SOURCE_REMOVE
         step, fade = self._state()
+        order = self._seq
         if step is not None and step >= 0:
-            i = self.first + step
-            into = time.monotonic() - self.began - (step + 2) * MOON_SHOW_STEP
-            if fade >= 1.0 and into > 3.0:
+            i = order[step]
+            into = time.monotonic() - self.began - self._t[step + 2]
+            if fade >= 1.0 and into > 3.0 and i >= self.first:
                 MoonMap._resume[self.which] = 0 if i + 1 >= len(self.spots) else i + 1  # (read: go on after it)
-            if fade >= 1.0 and into > 1.5 and i + 1 < len(self.spots):  # the next one drawn ahead, while still
-                self._one_tex(_screen_scale(self)[1], i + 1)
-        elif step == -1 and fade >= 1.0 and self.spots:  # (the first place drawn ahead too)
-            self._one_tex(_screen_scale(self)[1], self.first)
+            if fade >= 1.0 and into > 1.5 and step + 1 < len(order):  # the next one drawn ahead, while still
+                self._one_tex(_screen_scale(self)[1], order[step + 1], order[step])
+        elif step == -1 and fade >= 1.0 and order:  # (the first place drawn ahead too)
+            self._one_tex(_screen_scale(self)[1], order[0])
         if (step, fade) != self._shown:
             self.queue_draw()
         return GLib.SOURCE_CONTINUE
@@ -14640,12 +14808,14 @@ class MoonMap(Gtk.Widget):
             tex = MoonMap._pics[key] = self._picture(k, draw, kind)
         return tex
 
-    def _one_tex(self, k: float, i: int):
+    def _one_tex(self, k: float, i: int, keep: int = -1):
+        """A place's overlay; only it, `keep` (the one on screen) and the one before stay kept."""
         key = (i, k, MOON_FACE["v"], MOON_FAR["v"])
         tex = self._one.get(key)
         if tex is None:
-            for old in [o for o in self._one if o[0] not in (i - 1, i, i + 1)]:
-                del self._one[old]
+            if len(self._one) > 2:
+                for old in [o for o in self._one if o[0] not in (i, keep)][:len(self._one) - 2]:
+                    del self._one[old]
             it = self.spots[i]
             font = self.get_pango_context().get_font_description().get_family() or "Sans"
             tex = self._one[key] = self._picture(k, lambda cr: moon_map_one_draw(cr, self.w, self.h, it, font), "one")
@@ -14669,10 +14839,10 @@ class MoonMap(Gtk.Widget):
             snap.append_texture(full(), rect)
             snap.pop()
             return
-        i = self.first + step
+        i = self._seq[step]
         if fade < 1.0:  # out of what was before
             snap.push_opacity(1.0 - fade)
-            snap.append_texture(full() if step == 0 else self._one_tex(k, i - 1), rect)
+            snap.append_texture(full() if step == 0 else self._one_tex(k, self._seq[step - 1], i), rect)
             snap.pop()
             snap.push_opacity(fade)
         snap.append_texture(self._one_tex(k, i), rect)
