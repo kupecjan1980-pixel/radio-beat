@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.14** (2026-12-05) České názvy i pro umělecká jména a kapely, které jsou slovy (jako Pan Žihadlo): Růžový Floyd, Alenka Bednářová, Ty taky, Boží facka, Billy Modla, Ronnie James Bůh, Pancéřová bota, Mrtvé kalhoty, Brusinky, Vosa… (44 jmen)
+
 - **0.49.13** (2026-12-05) Windows: 4K obrazovka na 100 % (Windows tam dával vše poloviční: drobné písmo a tlačítka, obal nevyplňoval okno) – aplikace se sama zvětší (výška obrazovky / 1080, tady 2×; nastavení „zoom“ nebo RADIO_BEAT_ZOOM to přebije). Okno mimo celou obrazovku jde do pravého dolního rohu nad hlavní panel ve správné velikosti (dřív vlevo nahoře, velké jako celá obrazovka). Křížek v okně ho schová na hlavní panel a hraje dál (vypnout: stop), jako do oznamovací oblasti na Linuxu. Druhé spuštění ukáže běžící okno místo druhé kopie. Přehrávač mpv už nepřežije spadlou aplikaci (Windows job s ní nikdy nebyl spojený). A Sting je Pan Žihadlo
 
 - **0.49.12** (2026-12-05) Windows: kreslení přes GPU (OpenGL) zapnuto: GTK 4.24 ho na Windows pouští jen s DirectComposition, která je v něm za ladicím přepínačem – bez ní kreslil každý počítač procesorem (pomalé otevírání skleněných nabídek, ~2 jádra); s ní na PC se 7900 XTX GPU funguje i vedle RivaTuneru. A zvuk při každém spuštění: přehrávání se spouštělo „až bude volno“, a při kreslení procesorem volno nebylo nikdy (mpv běželo, ale nehrálo)
