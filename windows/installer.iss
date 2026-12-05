@@ -34,14 +34,17 @@ Name: "startup"; Description: "Spouštět po přihlášení"; Flags: unchecked
 [Files]
 Source: "..\dist\RadioBeat\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "radiobeat.ico"; DestDir: "{app}"; Flags: ignoreversion
+; the app's fonts installed for this user (GTK reads the fonts when it starts: the app adding them later was late)
+Source: "..\fonts\Anton-Regular.ttf"; DestDir: "{autofonts}"; FontInstall: "Anton"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\fonts\Oswald.ttf"; DestDir: "{autofonts}"; FontInstall: "Oswald"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: """{app}\app\radio_beat.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\radiobeat.ico"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: """{app}\app\radio_beat.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\radiobeat.ico"; Tasks: desktop
-Name: "{userstartup}\{#AppName}"; Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: """{app}\app\radio_beat.py"" --autostart"; WorkingDir: "{app}\app"; IconFilename: "{app}\radiobeat.ico"; Tasks: startup
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: "-X utf8 ""{app}\app\radio_beat.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\radiobeat.ico"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: "-X utf8 ""{app}\app\radio_beat.py"""; WorkingDir: "{app}\app"; IconFilename: "{app}\radiobeat.ico"; Tasks: desktop
+Name: "{userstartup}\{#AppName}"; Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: "-X utf8 ""{app}\app\radio_beat.py"" --autostart"; WorkingDir: "{app}\app"; IconFilename: "{app}\radiobeat.ico"; Tasks: startup
 
 [Run]
-Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: """{app}\app\radio_beat.py"""; WorkingDir: "{app}\app"; Description: "Spustit {#AppName}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\runtime\bin\pythonw.exe"; Parameters: "-X utf8 ""{app}\app\radio_beat.py"""; WorkingDir: "{app}\app"; Description: "Spustit {#AppName}"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\app"

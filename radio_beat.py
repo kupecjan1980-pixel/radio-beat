@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.0"
+APP_VERSION = "0.49.1"
 
 import collections
 import ctypes
@@ -165,7 +165,7 @@ def restart_later(delay: int, *args: str) -> None:
     """This app started again `delay` s from now (after this one has quit), with `args`."""
     args = [a for a in args if a]
     if WIN:
-        subprocess.Popen([sys.executable, os.path.realpath(__file__), f"--after={delay}", *args],
+        subprocess.Popen([sys.executable, "-X", "utf8", os.path.realpath(__file__), f"--after={delay}", *args],
                          start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
         return
@@ -2433,7 +2433,7 @@ class _WinPipe:
         try:
             ov, err = self._w.ReadFile(self.h, n, overlapped=True)
             ov.GetOverlappedResult(True)
-            return ov.getbuffer().tobytes()
+            return bytes(ov.getbuffer())
         except OSError:
             return b""
 
@@ -6763,7 +6763,7 @@ void main() {
             cls.why = "vypnuto proměnnou RADIO_BEAT_GPU=0"
             return False
         try:
-            lib = ctypes.CDLL("libepoxy.so.0")
+            lib = ctypes.CDLL("libepoxy-0.dll" if WIN else "libepoxy.so.0")
             kinds = {"i": ctypes.c_int, "u": ctypes.c_uint, "f": ctypes.c_float, "p": ctypes.c_void_p,
                      "s": ctypes.c_char_p, None: None}
             gl = types_ns()
