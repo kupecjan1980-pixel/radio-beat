@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.18** (2026-12-05) Názvy na obrazovce se nejdřív ptají hubu, i na počítači s vlastním klíčem DeepL: hub hned vrátí, co už má kterýkoli počítač (všude stejná čeština), a nový název přeloží Claude; DeepL až potom. DeskMini ukazoval „The Spy“ minuty anglicky, zatímco tady byl „Špión“ (DeepL ho vrátil jako jméno a na hub se čekalo 10 minut; teď nanejvýš minutu)
+
 - **0.49.17** (2026-12-05) Windows: AI vylepšování obrázků jako na Linuxu, na grafické kartě (Real-ESRGAN přes Vulkan na RX 7900 XTX / Arc A770, odšumování ffmpeg na GPU, zaostřování na CPU s AVX-512); ffmpeg.exe je v instalátoru. Na samostatné grafické kartě se AI už nepozastavuje kvůli animacím a otevřeným panelům (zvládne obojí naráz). Překlady: všechno, co něco znamená, se překládá – název, který DeepL nebo bezplatná služba nechaly anglicky (Mean Streak), se jednou zeptá ještě Clauda na hubu; 421 dalších jmen, skladeb a alb z historie dostalo český název (R.E.M. → Rychlé pohyby očí, Robin Hood → Červenka Kapuce, Woodkid → Dřevěný kluk…)
 
 - **0.49.16** (2026-12-05) I křestní jména a příjmení, která jsou slovy: Obušek Modla (Billy Idol), Tyč Stewart, Hoď Bobule (Chuck Berry), Okraď Zombie, Tom Malicherný, Tina Obracečka, Bruce Pramenokámen, Útes Bohatý, Lou Rákos, Jimmy Stránka, Brian Květen, Neil Mladý… (21 jmen)

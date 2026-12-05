@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.17"
+APP_VERSION = "0.49.18"
 
 import collections
 import ctypes
@@ -22011,7 +22011,7 @@ class App(Adw.Application):
         if not self._hub_translate(items):
             for k, _ in items:
                 self._second.discard(k)  # (no hub now, or outside its hours: next time it's on the screen)
-            self._hub_tr_off = max(getattr(self, "_hub_tr_off", 0), time.monotonic() + 600)
+            self._hub_tr_off = max(getattr(self, "_hub_tr_off", 0), time.monotonic() + 60)
             return
         self._second_done |= {k for k, _ in items}
         try:
@@ -22088,11 +22088,12 @@ class App(Adw.Application):
                 self._title_wake.wait(5)
                 self._title_wake.clear()
                 continue
-            # Names on the screen while DeepL is out (or there's no key): the hub translates them right away
-            # (Claude on the hub's computer), so they don't wait for the free service or the daily job.
+            # Names on the screen go to the hub first, whatever this computer's key: it answers at once with what
+            # any computer has (the same Czech everywhere) and has Claude translate a new one (it takes "The Spy"
+            # for a song, where DeepL gave it back as a name: the DeskMini showed it in English for minutes while
+            # this PC had "Špión"). DeepL and the free service only for what the hub can't answer.
             now = [q for q in self._title_queue if q[0] in self.__dict__.get("_title_now", ())][:20]
-            if now and (not DEEPL_KEY or time.monotonic() < getattr(self, "_deepl_out", 0)) \
-                    and time.monotonic() >= getattr(self, "_hub_tr_off", 0):
+            if now and time.monotonic() >= getattr(self, "_hub_tr_off", 0):
                 if self._hub_translate(now):
                     continue
             res = None
@@ -22149,7 +22150,7 @@ class App(Adw.Application):
 
     def _hub_translate(self, items) -> bool:
         """The names on the screen [(key, shown)] translated by the hub (radio_beat_hub.py /translate: Claude on its
-        computer) and kept like the service's. False: no hub or it can't (an older one): tried again in 10 min."""
+        computer) and kept like the service's. False: no hub or it can't (an older one): tried again in a minute."""
         for k, _ in items:
             self._title_now.discard(k)
         base = self.share._hub_base() if getattr(self, "share", None) else None
@@ -22160,7 +22161,7 @@ class App(Adw.Application):
             ans = json.loads(self.share._hub(base, "/radio-beat/v1/translate", body, timeout=300)).get("cs") or {}
         except (OSError, ValueError, AttributeError) as e:
             print(f"názvy: hub nepřeložil ({e})", file=sys.stderr)
-            self._hub_tr_off = time.monotonic() + 600
+            self._hub_tr_off = time.monotonic() + 60  # (a minute: a hub restarting is back by then)
             return False
         done = {k for k, _ in items if isinstance(ans.get(k), str)}
         got = 0
