@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.16** (2026-12-05) I křestní jména a příjmení, která jsou slovy: Obušek Modla (Billy Idol), Tyč Stewart, Hoď Bobule (Chuck Berry), Okraď Zombie, Tom Malicherný, Tina Obracečka, Bruce Pramenokámen, Útes Bohatý, Lou Rákos, Jimmy Stránka, Brian Květen, Neil Mladý… (21 jmen)
+
 - **0.49.15** (2026-12-05) Jednoslovné přezdívky jako Pan Žihadlo: Pan Sekaná (Meat Loaf), Pan Sek (Slash), Pan Princ, Pan Bůh (Dio), Pan Ryba (Fish), Pan Mazaný (Sly), Pan Tuleň (Seal), Pan Hrana (The Edge), Pan Blecha (Flea); dvouslovná jména zůstávají (Alenka Bednářová)
 
 - **0.49.14** (2026-12-05) České názvy i pro umělecká jména a kapely, které jsou slovy (jako Pan Žihadlo): Růžový Floyd, Alenka Bednářová, Ty taky, Boží facka, Billy Modla, Ronnie James Bůh, Pancéřová bota, Mrtvé kalhoty, Brusinky, Vosa… (44 jmen)
