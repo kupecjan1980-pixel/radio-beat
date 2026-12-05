@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.22** (2026-12-05) Okno o skladbě: u kapely její členové z Wikidat – co hrají a kdy se narodili, kolik je jim let, nebo kdy zemřeli (Katapult: Oldřich Říha, zpěvák, * 1948, 78 let; Karel „Káša“ Jahn, bubeník, 1949–2009…). Text o kapele se bere nejdřív z české Wikipedie a nepovedený překlad se už neuloží jako „…“ (u Katapultu bylo jen to: anglický „Katapult“ je program pro KDE)
+
 - **0.49.21** (2026-12-05) Datum prvního vydání: rok z alba bez data v MusicBrainz se bere jen z alba, na kterém skladba opravdu je (Uriah Heep „Weep in Silence“ ukazovalo 1972 z reedice „Demons and Wizards / High and Mighty“, správně červen 1976; Schelinger „Jsem prý blázen jen“ 1977 z alba HRRR na ně, kde není – správně vydáno až po smrti, 1990). Instalátor pro Windows: logo Rádia Beat místo krabice s CD, ostré při každém měřítku obrazovky
 
 - **0.49.20** (2026-12-05) Všechna anglická křestní jména česky: co je slovem, se přeloží (Páčidlo Stránka – Jimmy Page, Splávek Dylan, Rozumím Vody, Obleč McLean, Sužuj Nilsson, Kámoš Chlápek), ostatní dostanou český tvar (Jan Lennon, Pavel McCartney, Pepa Kokršpaněl, Honza Zima, Ludvík Silnoruký, Valtr Pstruh…); 144 jmen, hub tak překládá i nová

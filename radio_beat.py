@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.21"
+APP_VERSION = "0.49.22"
 
 import collections
 import ctypes
@@ -1965,9 +1965,11 @@ def name_about(name: str, words: tuple, langs=("en", "cs")) -> str:
             cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
+    if key in cache and cache[key].strip("… ") == "" and cache[key]:
+        cache.pop(key)  # (a failed translation kept as "…": Katapult's box said only that)
     if key in cache and (not cache[key] or reads_like(cache[key], words)):  # (one taken wrongly before: anew)
         return cache[key]
-    n, text, reached = norm(name), "", False
+    n, text, reached, untranslated = norm(name), "", False, False
     # (the name alone, then with what it is: "Fortune" alone finds the magazine and the company, not the band)
     extra = {"en": " band" if words is MUSIC_WORDS else " radio", "cs": " skupina" if words is MUSIC_WORDS else ""}
     for lang, query in [(l, q) for q_extra in (False, True) for l in langs
@@ -1986,14 +1988,18 @@ def name_about(name: str, words: tuple, langs=("en", "cs")) -> str:
                 if summary.get("type") == "disambiguation":  # "may refer to": the right one is further down
                     continue
                 extract = summary.get("extract", "")
-                if reads_like(extract, words):
-                    text = _trim_text(extract) if lang == "cs" else _trim_text(to_czech(extract) or "")
+                if reads_like(extract, words) and extract.strip():
+                    cz = extract if lang == "cs" else to_czech(extract)
+                    if not cz:
+                        untranslated = True  # (the translation service out: another article, or later)
+                        continue
+                    text = _trim_text(cz)
                     break
         except (OSError, ValueError, KeyError):
             continue
         if text:
             break
-    if not reached:
+    if not reached or (untranslated and not text):
         return ""
     cache[key] = text
     try:
@@ -9621,10 +9627,63 @@ def artist_dates(name: str) -> dict:
             born = date(c, "P569") if human else date(c, "P571", "P2031")
             died = date(c, "P570") if human else date(c, "P576", "P2032")
             if born:
-                return {"born": born, "died": died, "band": not human}
+                out = {"born": born, "died": died, "band": not human}
+                if not human:
+                    out["members"] = _band_members(get, date, c)
+                return out
     except (OSError, ValueError, KeyError):
         return {"failed": True}  # (asked again another time)
     return {}
+
+
+_ROLE = re.compile(r"zpěv|kytar|bubeník|bicí|baskytar|klávesist|varhan|pianist|saxofon|housl|trumpet|flétn|"
+                   r"harmonik|perkus|frontman|DJ", re.I)
+
+
+def _band_members(get, date, claims: dict) -> list:
+    """A band's members from Wikidata ("has part"): [{"name", "born", "died", "role", "left"}], the order
+    Wikidata gives (the founders, the singer, usually first); role: what they play, from their occupations."""
+    parts = [(st["mainsnak"]["datavalue"]["value"]["id"], "P582" in st.get("qualifiers", {}))
+             for st in claims.get("P527", []) if st.get("rank") != "deprecated"
+             and st.get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id")][:12]
+    if not parts:
+        return []
+    try:
+        ents = get("action=wbgetentities&props=labels|claims&languages=cs|en&ids="
+                   + "|".join(q for q, _ in parts))["entities"]
+        jobs = {q: [(o.get("mainsnak", {}).get("datavalue", {}).get("value") or {}).get("id")
+                    for o in ents.get(q, {}).get("claims", {}).get("P106", [])] for q, _ in parts}
+        all_jobs = sorted({j for js in jobs.values() for j in js if j})[:48]
+        names = get("action=wbgetentities&props=labels&languages=cs&ids=" + "|".join(all_jobs))["entities"] \
+            if all_jobs else {}
+    except (OSError, ValueError, KeyError):
+        return []
+    out = []
+    for q, left in parts:
+        e = ents.get(q, {})
+        c = e.get("claims", {})
+        if not any((v.get("mainsnak", {}).get("datavalue", {}).get("value") or {}).get("id") == "Q5"
+                   for v in c.get("P31", [])):
+            continue  # (a part that isn't a person)
+        label = (e.get("labels", {}).get("cs") or e.get("labels", {}).get("en") or {}).get("value", "")
+        roles = [names.get(j, {}).get("labels", {}).get("cs", {}).get("value", "") for j in jobs.get(q, [])]
+        roles = list(dict.fromkeys(r for r in roles if r and _ROLE.search(r)))
+        roles = [r for r in roles if not any(o != r and o in r for o in roles)][:2]  # ("populární zpěvák": zpěvák)
+        if label:
+            out.append({"name": label, "born": date(c, "P569"), "died": date(c, "P570"),
+                        "role": ", ".join(roles), "left": left})
+    return out
+
+
+def members_text(members: list) -> str:
+    """ "Oldřich Říha (zpěvák, kytarista) * 1948 (78 let)\nAndy Budka …": one per line, the age worked out when
+    shown (namesake_years)."""
+    lines = []
+    for m in members or []:
+        who = m["name"] + (f" ({m['role']})" if m.get("role") else "")
+        years = namesake_years(m) if m.get("born") else ""
+        lines.append(f"{who} {years}".strip() + (" – dříve" if m.get("left") and not m.get("died") else ""))
+    return "\n".join(lines)
 
 
 def namesake_ok(person: dict, forms) -> bool:
@@ -18115,11 +18174,13 @@ class Window(Adw.ApplicationWindow):
             out.append(("Skladba", a.about))
         if a.facts:
             out.append(("Vydání a nahrávání", years_ago(a.facts).replace(" · ", "\n")))
-        if a.band_about:
-            band = first_artist(info.get("artist") or a.artist_raw or "Interpret")
-            years = a.artist_years(band)  # (beside the name, like the name day's people: born, died, how old)
+        band = first_artist(info.get("artist") or a.artist_raw or "")
+        years = a.artist_years(band) if band else ""  # (beside the name, like the name day's people: born, died, age)
+        members = members_text(a.artist_members(band)) if band else ""
+        if a.band_about or members:
+            text = "\n\n".join(x for x in (a.band_about, "Ve skupině:\n" + members if members else "") if x)
             band = a.artist_czech(band)
-            out.append((f"{band} · {years}" if years else band, a.band_about))
+            out.append((f"{band} · {years}" if years else band, text))
         if getattr(a, "album_about", "") and info.get("album"):
             cs = a.title_cs(info["album"])
             out.append((f"Album {tidy_case(plain_title(info['album']))}" + (f" ({cs})" if cs else ""), a.album_about))
@@ -20676,7 +20737,7 @@ class App(Adw.Application):
             except (OSError, ValueError):
                 App._dates = {}
         got = App._dates.get(name.lower())
-        if got is None:
+        if got is None or (got.get("band") and "members" not in got):  # (a band's members: asked once more)
             App._dates[name.lower()] = {}  # (asked)
             self._dates_queue.append(name)
             if not App._dates_busy:
@@ -20684,6 +20745,10 @@ class App(Adw.Application):
                 threading.Thread(target=self._dates_worker, daemon=True).start()
             return ""
         return namesake_years(got) if got.get("born") else ""
+
+    def artist_members(self, name: str) -> list:
+        """A band's members as Wikidata has them (artist_years looks them up with the band's years)."""
+        return (App._dates or {}).get(first_artist(name or "").strip().lower(), {}).get("members") or []
 
     def _dates_worker(self) -> None:
         while self._dates_queue:
@@ -22642,7 +22707,7 @@ class App(Adw.Application):
 
     def _facts(self, lid, artist, song):
         about = song_about(artist, song)
-        band = name_about(first_artist(artist), MUSIC_WORDS)  # (the song box tells of the band too)
+        band = name_about(first_artist(artist), MUSIC_WORDS, ("cs", "en"))  # (the song box tells of the band too)
         GLib.idle_add(self._got_about, lid, about, band)
 
     def _got_about(self, lid, text, band):
