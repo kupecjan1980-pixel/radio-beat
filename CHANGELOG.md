@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.4** (2026-12-05) Okno o Měsíci: nejdřív Úkazy na obloze, pak Měsíc se všemi názvy a bez nich (přivrácená strana, pak odvrácená, každý 5 s s prolnutím), pak pozemek MUDr. Jana Jahody s listinami, pak všechna místa Měsíce jedno po druhém, nakonec zbytek. Listiny jako původní fotky z telefonu v plné kvalitě
+
 - **0.49.3** (2026-12-05) Okno o Měsíci nově: nejdřív pozemek MUDr. Jana Jahody (30 s) a fotky jeho listin (Lunar Deed, Lunar Codes, Lunar Map, každá 25 s, s popisem; vydal Dr. Dennis M. Hope „The Head Cheese“ 29. 11. 2007), pak Úkazy na obloze (i „dnes“ a „zítra“ s datem), pak mapy Měsíce místo po místu, nakonec zbytek. Když se okno otevře samo, ukáže všechno až do konce (pohnutí myší ho zavře). Windows bere obrázky vylepšené linuxovými počítači ze sdílené databáze
 
 - **0.49.2** (2026-12-05) Windows: jméno „Vojta / Adalbert troglodyte edition“; vylepšování obrázků tam vypnuté úplně (při každé nové písničce padalo na signálech, které Windows nemají)

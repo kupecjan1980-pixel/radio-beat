@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.3"
+APP_VERSION = "0.49.4"
 
 import collections
 import ctypes
@@ -14566,7 +14566,7 @@ MOON_SHOW_STEP, MOON_SHOW_FADE = 5.0, 1.0  # the Moon alone and with all names: 
 MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its story is (the user: time to read)
 
 
-# The plot's certificates (the user's photos, AI-enhanced, the birth date blurred: the repository is public), shown
+# The plot's certificates (the user's phone photos as they are), shown
 # right after the plot, each with what it is.
 MOON_CERTS = (
     ("deed.jpg", "Lunar Deed – listina o\u00a0vlastnictví",
@@ -14922,6 +14922,80 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
         draw_doctor_strawberry(cr, sx, sy, size)
 
 
+class MoonOverview(Gtk.Widget):
+    """The Moon box's overview page, played while it's on screen (from the Pager, like MoonMap): the near side
+    with all its names (its seas, then its craters, mountains and landings), the near side alone, the far side
+    with all its names, the far side alone; MOON_SHOW_STEP s each, cross-faded (the user, 2026-12-05)."""
+
+    STEPS = (("all", "seas"), ("all", "craters"), ("bare", "seas"), ("all", "far"), ("bare", "far"))
+
+    def __init__(self, w: int, h: int, **kw):
+        super().__init__(**kw)
+        self.w, self.h = w, h
+        self.began = None
+        self._tick = None
+        self._shown = None
+
+    def do_measure(self, orientation, for_size):
+        n = self.w if orientation == Gtk.Orientation.HORIZONTAL else self.h
+        return n, n, -1, -1
+
+    def anim_seconds(self) -> float:
+        return MOON_SHOW_STEP * len(self.STEPS)
+
+    def anim_done(self) -> bool:
+        return self.began is not None and time.monotonic() - self.began >= self.anim_seconds() - 0.5
+
+    def begin(self) -> None:
+        self.began = time.monotonic()
+        if self._tick is None:
+            self._tick = self.add_tick_callback(self._step)
+        self.queue_draw()
+
+    def stop(self) -> None:
+        self.began = None
+        self.queue_draw()
+
+    def _state(self) -> tuple:
+        if self.began is None:
+            return 0, 1.0
+        t = time.monotonic() - self.began
+        n = min(int(t // MOON_SHOW_STEP), len(self.STEPS) - 1)
+        return n, min(1.0, (t - n * MOON_SHOW_STEP) / MOON_SHOW_FADE) if n else 1.0
+
+    def _step(self, _w, _clock) -> bool:
+        if not self.get_mapped():
+            self._tick, self.began = None, None
+            return GLib.SOURCE_REMOVE
+        if self._state() != self._shown:
+            self.queue_draw()
+        return GLib.SOURCE_CONTINUE
+
+    def _tex(self, k: float, step: tuple):
+        kind, which = step
+        key = (which, kind, self.w, self.h, k, MOON_FACE["v"], MOON_FAR["v"])
+        tex = MoonMap._pics.get(key)
+        if tex is None:
+            if len(MoonMap._pics) > 8:
+                MoonMap._pics.clear()
+            draw = (lambda cr: moon_map_draw(cr, which, self.w, self.h)) if kind == "all" else \
+                (lambda cr: moon_map_photo(cr, which, self.w, self.h))
+            tex = MoonMap._pics[key] = MoonMap._picture(self, k, draw, kind)
+        return tex
+
+    def do_snapshot(self, snap) -> None:
+        _native, k = _screen_scale(self)
+        rect = Graphene.Rect().init(0, 0, self.w, self.h)
+        n, fade = self._state()
+        self._shown = (n, fade)
+        if fade < 1.0:
+            snap.append_texture(self._tex(k, self.STEPS[n - 1]), rect)
+            snap.push_opacity(fade)
+        snap.append_texture(self._tex(k, self.STEPS[n]), rect)
+        if fade < 1.0:
+            snap.pop()
+
+
 class MoonMap(Gtk.Widget):
     """In the Moon and Sun box: the Moon's map, a page of the box big. Shown as a show while its page is on screen
     (begin(), from the box's Pager): the Moon alone, then with all its names, then each place on its own, big
@@ -14935,7 +15009,7 @@ class MoonMap(Gtk.Widget):
         super().__init__(**kw)
         self.which, self.w, self.h = which, w, h
         self.spots = moon_map_spots(which, w, h)
-        self.intro = 0 if which == "dad" else 2  # (steps before the places: the Moon alone, all its names)
+        self.intro = 0  # (the Moon alone and with all names: on the overview page before, MoonOverview)
         self.began = None  # monotonic s the show began; None: not playing (all names shown)
         self.first = 0  # the place the show starts its places at
         self._one = {}  # place index -> its overlay texture (the shown one and the next)
@@ -15079,7 +15153,7 @@ class MoonMap(Gtk.Widget):
         lost = draw(cr)
         surf.flush()
         if kind == "all":
-            print(f"Rádio Beat: mapa Měsíce ({self.which}) {W}×{H} px nakreslena za "
+            print(f"Rádio Beat: mapa Měsíce ({getattr(self, 'which', 'přehled')}) {W}×{H} px nakreslena za "
                   f"{round((time.monotonic() - t0) * 1000)} ms" + (f"; bez místa: {', '.join(lost)}" if lost else ""),
                   file=sys.stderr)
         return Gdk.MemoryTexture.new(W, H, Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED,
@@ -17716,16 +17790,17 @@ class Window(Adw.ApplicationWindow):
             return
         # the Moon's maps first (the user: the map first, then the phases), each a page of the box; what's on them
         # is told at the box's end
-        # the order (the user, 2026-12-05): the plot on the Moon and its certificates, the sky's events, the maps
-        # place by place, then the rest (the Moon and the Sun today, the phases)
+        # the order (the user, 2026-12-05): the sky's events; the Moons with all names and without (near side, far
+        # side); the plot on the Moon and its certificates; the maps place by place; the rest (the Moon and the
+        # Sun today, the phases)
         maps = min(page) >= 240
-        if maps:
-            box.append(MoonMap("dad", page[0], page[1], halign=Gtk.Align.CENTER))
         parts = sorted(data["parts"], key=lambda p: p[0] != "Úkazy na obloze")
         put_maps = maps
         for i, (name, paras) in enumerate(parts):
             if put_maps and name != "Úkazy na obloze":
                 put_maps = False
+                box.append(MoonOverview(page[0], page[1], halign=Gtk.Align.CENTER))
+                box.append(MoonMap("dad", page[0], page[1], halign=Gtk.Align.CENTER))
                 for which, _title, _groups in MOON_MAPS:
                     box.append(MoonMap(which, page[0], page[1], halign=Gtk.Align.CENTER))  # (no headline of the box's own: the user took it out)
             h = Gtk.Label(label=GLib.markup_escape_text(name), use_markup=True, halign=Gtk.Align.START,
