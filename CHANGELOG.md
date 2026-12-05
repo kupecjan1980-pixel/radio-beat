@@ -4,9 +4,11 @@
 
 ## 0.49 — Windows
 
+- **0.49.2** (2026-12-05) Windows: jméno „Vojta / Adalbert troglodyte edition“; vylepšování obrázků tam vypnuté úplně (při každé nové písničce padalo na signálech, které Windows nemají)
+
 - **0.49.1** (2026-12-05) Windows: hraje (oprava čtení z mpv), Python v UTF-8 (české texty v souborech), písma instaluje už instalátor, GPU sklo přes libepoxy-0.dll
 
-- **0.49.0** (2026-12-05) Rádio Beat pro Windows (Vojtěch / Adalbert edition): instalátor bez administrátora (Python, GTK 4 a mpv přibalené), mpv přes pojmenovanou rouru, aktualizace stažením souborů z GitHubu, písma Anton a Oswald pro uživatele, zavření okna aplikaci ukončí (na Windows není ikona v liště). Co má jen Linux (PipeWire, Sound Blaster X3, mikrofon, AI obrázky) je tam vypnuté. Pozemek pana doktora v přehlídce Měsíce teď celou minutu
+- **0.49.0** (2026-12-05) Rádio Beat pro Windows (Vojta / Adalbert troglodyte edition): instalátor bez administrátora (Python, GTK 4 a mpv přibalené), mpv přes pojmenovanou rouru, aktualizace stažením souborů z GitHubu, písma Anton a Oswald pro uživatele, zavření okna aplikaci ukončí (na Windows není ikona v liště). Co má jen Linux (PipeWire, Sound Blaster X3, mikrofon, AI obrázky) je tam vypnuté. Pozemek pana doktora v přehlídce Měsíce teď celou minutu
 
 ## 0.48 — Měsíc pro gauč
 

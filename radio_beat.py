@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.1"
+APP_VERSION = "0.49.2"
 
 import collections
 import ctypes
@@ -45,10 +45,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-# Windows (the Vojtěch / Adalbert edition, 2026-12-05): the same app on Python, GTK 4 and mpv from MSYS2, packed by
+# Windows (the Vojta / Adalbert troglodyte edition, 2026-12-05): the same app on Python, GTK 4 and mpv from MSYS2, packed by
 # windows/build.py; what only Linux has (PipeWire, the tray over D-Bus, the Sound Blaster X3, AI pictures) is off
 WIN = sys.platform == "win32"
-EDITION = "Vojtěch / Adalbert edition" if WIN else ""
+EDITION = "Vojta / Adalbert troglodyte edition" if WIN else ""
 if WIN:
     # the bundled runtime's programs (mpv) found next to this Python; no console window for anything started
     os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
@@ -3981,6 +3981,8 @@ class Enhancer:
 
     def hold(self, on: bool) -> None:
         """Stop (or let go on) the enhancing while something animates."""
+        if WIN:  # (no enhancing there, nor stopping processes by signals)
+            return
         with self.plock:
             if on and not self.held:
                 self.held_at = time.monotonic()
@@ -3990,6 +3992,9 @@ class Enhancer:
     def set_quiet(self, on: bool) -> None:
         """A panel ('i', gear) open: only the small pictures' quick steps run, the full ones wait for it to
         close (fluid scrolling and animations)."""
+        if WIN:
+            self.quiet = on
+            return
         with self.plock:
             self.quiet = on
             self._signal(signal.SIGSTOP if self._stopped() else signal.SIGCONT)
@@ -4001,6 +4006,8 @@ class Enhancer:
     _stopped_at: tuple | None = None  # (when, why)
 
     def _signal(self, sig) -> None:
+        if WIN:
+            return
         now = time.monotonic()
         if sig == signal.SIGSTOP and self.procs and self._stopped_at is None:
             why = "dokončení animace" if self.held else "zavření panelu" if self.quiet else "rezervu pro plynulý obraz"
@@ -4016,6 +4023,8 @@ class Enhancer:
                 pass
 
     def _duty(self) -> None:
+        if WIN:
+            return
         while True:
             time.sleep(0.1 * self.SHARE)
             with self.plock:
@@ -4043,6 +4052,8 @@ class Enhancer:
 
     def stop_all(self) -> None:
         """Quitting: whatever runs ends (let go first if it was stopped)."""
+        if WIN:
+            return
         with self.plock:
             self._signal(signal.SIGCONT)
             self._signal(signal.SIGKILL)
@@ -4358,7 +4369,9 @@ class Enhancer:
                 screen: tuple[int, int] | None = None, first: bool = False) -> None:
         """Main thread. done(picture bytes) runs on the main thread after each
         step. A newer request of the same kind replaces (and stops) the older one. first: shown now, made before
-        the other small pictures waiting."""
+        the other small pictures waiting. (Windows: nothing, the pictures are shown as they come.)"""
+        if WIN:
+            return
         if first:
             self.first.add(kind)
         # Enhanced before (the AI's final picture is kept): shown at once, even before the GPU test is done, and

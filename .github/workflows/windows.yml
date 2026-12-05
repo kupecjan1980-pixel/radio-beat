@@ -1,4 +1,4 @@
-# Rádio Beat for Windows (Vojtěch / Adalbert edition): the setup .exe built on a Windows machine, tried there
+# Rádio Beat for Windows (Vojta / Adalbert troglodyte edition): the setup .exe built on a Windows machine, tried there
 # (installed, started, a screenshot taken), and put on the release "windows" -- the download link that stays:
 # https://github.com/kupecjan1980-pixel/radio-beat/releases/download/windows/RadioBeat-Windows-Setup.exe
 # The installed app updates its own files from GitHub like the Linux one, so this only needs running when the
@@ -86,6 +86,6 @@ jobs:
         run: |
           gh release view windows 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create windows --prerelease --title "Rádio Beat pro Windows (Vojtěch / Adalbert edition)" --notes "Instalátor pro Windows 10/11 (64 bit): stáhnout RadioBeat-Windows-Setup.exe a spustit. Nepotřebuje administrátora; aplikace se pak sama aktualizuje."
+            gh release create windows --prerelease --title "Rádio Beat pro Windows (Vojta / Adalbert troglodyte edition)" --notes "Instalátor pro Windows 10/11 (64 bit): stáhnout RadioBeat-Windows-Setup.exe a spustit. Nepotřebuje administrátora; aplikace se pak sama aktualizuje."
           }
           gh release upload windows dist\RadioBeat-Windows-Setup.exe --clobber

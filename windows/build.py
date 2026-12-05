@@ -1,4 +1,4 @@
-"""Packs Rádio Beat for Windows (the Vojtěch / Adalbert edition): run with MSYS2's UCRT64 Python after
+"""Packs Rádio Beat for Windows (the Vojta / Adalbert troglodyte edition): run with MSYS2's UCRT64 Python after
 `pacman -S` of the packages in .github/workflows/windows.yml. Makes dist/RadioBeat/:
 
   runtime/  Python, GTK 4, libadwaita, PyGObject, pycairo and mpv from MSYS2 (only what they need)

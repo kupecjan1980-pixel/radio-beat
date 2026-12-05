@@ -1,7 +1,7 @@
-﻿; Rádio Beat for Windows (Vojtěch / Adalbert edition): one setup .exe from dist\RadioBeat (windows/build.py).
+﻿; Rádio Beat for Windows (Vojta / Adalbert troglodyte edition): one setup .exe from dist\RadioBeat (windows/build.py).
 ; Installed for the user alone (no administrator), into their programs folder, so the app can update itself.
 #define AppName "Rádio Beat"
-#define Edition "Vojtěch / Adalbert edition"
+#define Edition "Vojta / Adalbert troglodyte edition"
 
 [Setup]
 AppId={{C0B6D06D-AA4E-4E52-B0A5-2BA2FC4839C5}
