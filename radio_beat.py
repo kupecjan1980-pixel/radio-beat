@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.2"
+APP_VERSION = "0.49.3"
 
 import collections
 import ctypes
@@ -4369,9 +4369,8 @@ class Enhancer:
                 screen: tuple[int, int] | None = None, first: bool = False) -> None:
         """Main thread. done(picture bytes) runs on the main thread after each
         step. A newer request of the same kind replaces (and stops) the older one. first: shown now, made before
-        the other small pictures waiting. (Windows: nothing, the pictures are shown as they come.)"""
-        if WIN:
-            return
+        the other small pictures waiting. (Windows: no AI there; a picture the Linux computers enhanced is taken
+        from the cache or the shared database, else it shows as it came.)"""
         if first:
             self.first.add(kind)
         # Enhanced before (the AI's final picture is kept): shown at once, even before the GPU test is done, and
@@ -4400,11 +4399,35 @@ class Enhancer:
                                 f"{size[0]}×{size[1]} px, {cz_steps(steps)} (z mezipaměti)", kind)
             self.drop(kind)
             return
+        if WIN:
+            name = os.path.basename(hit)
+            if self.fetch and name not in self._win_tried:
+                self._win_tried.add(name)
+                threading.Thread(target=self._fetch_only, args=(kind, name, data, done), daemon=True).start()
+            return
         self.jobs[kind] = (key, data, src_size, size, done, screen)
         r = self.running
         if r and self.proc and ((r[0] == kind and r[1] != key) or (self._low(r[0]) and not self._low(kind))):
             self.proc.kill()  # replaced, or a picture on the screen wants the GPU: the small or old one waits
         self.wake.set()
+
+    _win_tried: set = set()  # (Windows: pictures asked for from the shared database already, this run)
+
+    def _fetch_only(self, kind: str, name: str, data: bytes, done) -> None:
+        """Windows: a picture the Linux computers enhanced, from the other computers or the shared database
+        (checked against the original like any fetched one); nothing when none has it."""
+        who = self.fetch(name)
+        path = os.path.join(UPSCALED_DIR, name)
+        if not who or not os.path.exists(path):
+            return
+        if self.verify and not self.verify(name, data, path):
+            return
+        if not (self._jpeg_ok(path) and self._not_black(path)):
+            return
+        with open(path, "rb") as f:
+            pic = f.read()
+        print(f"Rádio Beat: {kind[:40]}: vylepšený obrázek staženo z {who}", file=sys.stderr)
+        GLib.idle_add(lambda: (done(pic), False)[1])
 
     @staticmethod
     def _low(kind: str) -> bool:
@@ -13518,12 +13541,11 @@ def _sky_date(t: float, now: float, short: bool = False) -> str:
     """'dnes', 'zítra', else 'úterý 24. listopadu' (with the year when it's another one; short: no weekday)."""
     lt, ln = time.localtime(t), time.localtime(now)
     days = (datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday) - datetime.date(ln.tm_year, ln.tm_mon, ln.tm_mday)).days
-    if days == 0:
-        return "dnes"
-    if days == 1:
-        return "zítra"
-    return (("" if short else DAYS[lt.tm_wday] + " ") + f"{lt.tm_mday}. {MONTHS[lt.tm_mon - 1]}"
+    date = (("" if short else DAYS[lt.tm_wday] + " ") + f"{lt.tm_mday}. {MONTHS[lt.tm_mon - 1]}"
             + (f" {lt.tm_year}" if lt.tm_year != ln.tm_year else ""))
+    if days in (0, 1):  # (with the date too: the user wants it seen)
+        return f"{'dnes' if days == 0 else 'zítra'} ({date})"
+    return date
 
 
 def _sky_km(km: float) -> str:
@@ -14344,7 +14366,7 @@ MOON_MAPS = (
                                          ("Odvrácená strana: nejvyšší bod", MOON_FAR_TOP, "mount"),
                                          ("Odvrácená strana: kde přistály sondy", MOON_FAR_LANDINGS, "landing"))),
 )
-MOON_INK = {"dad": (1.0, 0.36, 0.36), "sea": (1.0, 0.90, 0.66), "water": (1.0, 0.82, 0.63), "crater": (1.0, 1.0, 1.0),
+MOON_INK = {"dad": (1.0, 0.36, 0.36), "cert": (1.0, 0.36, 0.36), "sea": (1.0, 0.90, 0.66), "water": (1.0, 0.82, 0.63), "crater": (1.0, 1.0, 1.0),
             "mount": (0.75, 0.94, 0.69), "landing": (1.0, 0.62, 0.54), "basin": (0.72, 0.86, 1.0)}
 
 
@@ -14544,9 +14566,31 @@ MOON_SHOW_STEP, MOON_SHOW_FADE = 5.0, 1.0  # the Moon alone and with all names: 
 MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its story is (the user: time to read)
 
 
+# The plot's certificates (the user's photos, AI-enhanced, the birth date blurred: the repository is public), shown
+# right after the plot, each with what it is.
+MOON_CERTS = (
+    ("deed.jpg", "Lunar Deed – listina o\u00a0vlastnictví",
+     "Listina na 1 akr měsíční půdy: Area Juliet-5 / Quadrant Charlie, LOT # 374/0934, 017 čtverců na jih a 022 "
+     "čtverců na východ od severozápadního rohu měsíční mapy, přibližně 20–\u206024° jižní šířky a 30–\u206034° "
+     "západní délky, na jméno MUDr. Jan Jahoda. Vydal ji 29. listopadu 2007 Dr. Dennis M. Hope, „The Head "
+     "Cheese“ (Hlava sýra), s razítkem Lunární ambasády Česko-Slovensko."),
+    ("codes.jpg", "Lunar Codes – měsíční zákoník",
+     "Lunar Codes, Covenants and Restrictions: práva a povinnosti majitelů měsíčních pozemků. Podepsal Dr. "
+     "Dennis M. Hope, „The Head Cheese“ (Hlava sýra), a jako majitel MUDr. Jan Jahoda. Lunární velvyslanectví "
+     "funguje od roku 1980; Měsíc je jedním z 54 „Suverénních světů naděje“."),
+    ("map.jpg", "Lunar Map – mapa s pozemkem",
+     "Mapa přivrácené strany Měsíce se souřadnicemi pozemku: Area Juliet-5 / Quadrant Charlie, LOT # 374/0934, "
+     "017 čtverců na jih a 022 na východ od severozápadního rohu mapy, přibližně 20–\u206024° jižní šířky a "
+     "30–\u206034° západní délky."),
+)
+CERTS_DIR = os.path.join(HERE, "certs")
+
+
 def moon_place_seconds(it: dict) -> float:
+    if it.get("style") == "cert":
+        return 25.0  # (a certificate and its words)
     if it.get("style") == "dad":
-        return 60.0  # (the father's plot: the user wants it on for a whole minute)
+        return 30.0  # (the father's plot: the user wants it on for 30 s)
     return min(MOON_SHOW_PLACE[1], max(MOON_SHOW_PLACE[0], 6.0 + len(it.get("text", "")) / 28))
 
 
@@ -14584,10 +14628,16 @@ def moon_map_spots(which: str, w: float, h: float) -> list:
     R = min(w, h) / 2 - 2
     cx, cy = w / 2, h / 2
     out = []
-    if which == "seas":  # (the father's plot first)
+    if which == "dad":  # (the father's plot and its certificates: a page of their own, first in the box)
         la, lo = math.radians(MOON_DAD["lat"]), math.radians(MOON_DAD["lon"])
         out.append(dict(MOON_DAD, x=cx + math.cos(la) * math.sin(lo) * R, y=cy - math.sin(la) * R,
                         r=min(w, h) * 0.04))
+        for f, name, text in MOON_CERTS:  # (its certificates right after it)
+            if os.path.exists(os.path.join(CERTS_DIR, f)):
+                out.append({"name": name, "other": "", "style": "cert", "head": "Náš pozemek na Měsíci",
+                            "facts": "", "text": text, "img": os.path.join(CERTS_DIR, f), "x": w * 0.05,
+                            "y": h / 2, "r": 0.0})
+        return out
     for head, rows, style in next(g for k, _t, g in MOON_MAPS if k == which):
         for name, latin, lat, lon, size, text in rows:
             la, lo = math.radians(lat), math.radians(lon - (180.0 if far else 0.0))
@@ -14611,6 +14661,25 @@ def moon_map_spots(which: str, w: float, h: float) -> list:
             out.append({"name": name, "other": moon_names(name, latin), "style": style, "head": head,
                         "text": text, "facts": facts, "x": cx + x * R, "y": cy - y * R, "r": r})
     return out
+
+
+def _draw_cert(cr, path: str, x: float, y: float, bw: float, bh: float) -> None:
+    """A certificate's photo as big as fits the box (x, y, bw, bh), centred, with a thin shadow."""
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    try:
+        full = GdkPixbuf.Pixbuf.get_file_info(path)
+        iw, ih = full[1], full[2]
+        k = min(bw / iw, bh / ih)
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, max(1, round(iw * k)), max(1, round(ih * k)), True)
+    except (GLib.Error, TypeError):
+        return
+    px, py = x + (bw - pb.get_width()) / 2, y + (bh - pb.get_height()) / 2
+    cr.rectangle(px + 6, py + 8, pb.get_width(), pb.get_height())
+    cr.set_source_rgba(0, 0, 0, 0.5)
+    cr.fill()
+    Gdk.cairo_set_source_pixbuf(cr, pb, px, py)
+    cr.paint()
 
 
 def draw_doctor_strawberry(cr, cx: float, cy: float, size: float) -> None:
@@ -14745,13 +14814,19 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
     cx = w / 2
     x, y, r = it["x"], it["y"], it["r"]
     ink = MOON_INK[it["style"]]
+    cert = it["style"] == "cert"
+    if cert:  # the Moon darker, the certificate's photo big on the left, its words on the right
+        cr.rectangle(0, 0, w, h)
+        cr.set_source_rgba(0, 0, 0, 0.72)
+        cr.fill()
+        _draw_cert(cr, it["img"], U * 3, U * 3, w * 0.5 - U * 4, h - U * 6)
     cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
     cr.rectangle(0, 0, w, h)
     cr.arc(x, y, r, 0, 2 * math.pi)
-    cr.set_source_rgba(0, 0, 0, 0.5)
+    cr.set_source_rgba(0, 0, 0, 0 if cert else 0.5)
     cr.fill()
     cr.set_fill_rule(cairo.FILL_RULE_WINDING)
-    for lw, col in ((U * 1.1, (0, 0, 0, 0.7)), (U * 0.55, (*ink, 1.0))):
+    for lw, col in (() if cert else ((U * 1.1, (0, 0, 0, 0.7)), (U * 0.55, (*ink, 1.0)))):
         cr.arc(x, y, r, 0, 2 * math.pi)
         cr.set_line_width(lw)
         cr.set_source_rgba(*col)
@@ -14762,6 +14837,8 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
     wide = side >= w * 0.2
     left = x >= cx
     box_w = (side + R * 0.3 - U * 6) if wide else w * 0.46  # (wide: over the Moon's near edge a little)
+    if cert:
+        box_w = w * 0.5 - U * 6
     bx = U * 3 if left else w - U * 3 - box_w
 
     def layout(text, size, family, bold, color):
@@ -14777,7 +14854,7 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
         return lay, color
 
     pic = 0.0
-    dad = it["style"] == "dad"
+    dad = it["style"] in ("dad", "cert")
     k = 1.0
     for _ in range(8):  # smaller till it fits the height
         parts = [(it["head"].upper(), U * 3.0 * k, "Oswald", False, (*ink, 0.85), U * 0.6 * k),
@@ -14819,7 +14896,7 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
     sy = min(max(y, ry0 + rad * 2), ry1 - rad * 2)
     dx, dy = x - sx, y - sy
     d = math.hypot(dx, dy)
-    if d > r + U * 3:
+    if d > r + U * 3 and not cert:
         ux, uy = dx / d, dy / d
         ex, ey = x - ux * (r + U * 0.8), y - uy * (r + U * 0.8)
         head = U * 2.6
@@ -14838,7 +14915,7 @@ def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> N
         cr.stroke_preserve()
         cr.set_source_rgba(*ink, 1.0)
         cr.fill()
-    if dad:  # the strawberry doctor, big, on the Moon beside the circle (away from the words)
+    if it["style"] == "dad":  # the strawberry doctor, big, on the Moon beside the circle (away from the words)
         size = U * 26
         sx = x  # above the circle (the arrow comes from the side)
         sy = min(max(y - r - size * 0.6, size / 2 + U), h - size / 2 - U)
@@ -14858,6 +14935,7 @@ class MoonMap(Gtk.Widget):
         super().__init__(**kw)
         self.which, self.w, self.h = which, w, h
         self.spots = moon_map_spots(which, w, h)
+        self.intro = 0 if which == "dad" else 2  # (steps before the places: the Moon alone, all its names)
         self.began = None  # monotonic s the show began; None: not playing (all names shown)
         self.first = 0  # the place the show starts its places at
         self._one = {}  # place index -> its overlay texture (the shown one and the next)
@@ -14874,7 +14952,7 @@ class MoonMap(Gtk.Widget):
     def _times(self) -> list:
         """Each step's start (s from the show's start) and, last, its end: the Moon alone, all names, each place
         left from self.first on."""
-        lens = [MOON_SHOW_STEP, MOON_SHOW_STEP] + [moon_place_seconds(self.spots[i]) for i in self._seq]
+        lens = [MOON_SHOW_STEP] * self.intro + [moon_place_seconds(self.spots[i]) for i in self._seq]
         out = [0.0]
         for n in lens:
             out.append(out[-1] + n)
@@ -14883,8 +14961,9 @@ class MoonMap(Gtk.Widget):
     def _order(self) -> list:
         """The places in the show, by index: from self.first on, but the father's plot always first."""
         rest = list(range(self.first, len(self.spots)))
-        if self.spots and self.spots[0]["style"] == "dad" and self.first > 0:
-            rest = [0] + rest
+        ours = [i for i, it in enumerate(self.spots) if it["style"] in ("dad", "cert")]
+        if ours and self.first > 0:
+            rest = [i for i in ours if i < self.first] + rest
         return rest
 
     def anim_seconds(self) -> float:
@@ -14914,8 +14993,8 @@ class MoonMap(Gtk.Widget):
         t = time.monotonic() - self.began
         times = self._t
         n = next((i for i in range(len(times) - 1) if t < times[i + 1]), len(times) - 2)
-        n = min(n, len(self._seq) + 1)
-        return n - 2, min(1.0, (t - times[n]) / MOON_SHOW_FADE) if n else 1.0
+        n = min(n, len(self._seq) + self.intro - 1)
+        return n - self.intro, min(1.0, (t - times[n]) / MOON_SHOW_FADE) if n else 1.0
 
     def _step(self, _w, _clock) -> bool:
         if not self.get_mapped():
@@ -14925,7 +15004,7 @@ class MoonMap(Gtk.Widget):
         order = self._seq
         if step is not None and step >= 0:
             i = order[step]
-            into = time.monotonic() - self.began - self._t[step + 2]
+            into = time.monotonic() - self.began - self._t[step + self.intro]
             if fade >= 1.0 and into > 3.0 and i >= self.first:
                 MoonMap._resume[self.which] = 0 if i + 1 >= len(self.spots) else i + 1  # (read: go on after it)
             if fade >= 1.0 and into > 1.5 and step + 1 < len(order):  # the next one drawn ahead, while still
@@ -14964,6 +15043,10 @@ class MoonMap(Gtk.Widget):
         full = lambda: self._tex(k, "all", lambda cr: moon_map_draw(cr, self.which, self.w, self.h))
         step, fade = self._state()
         self._shown = (step, fade)
+        if step is None and self.which == "dad":  # (not playing: the plot itself)
+            step, fade = 0, 1.0
+            if not self._seq:
+                return
         if step is None:
             snap.append_texture(full(), rect)
             return
@@ -14977,13 +15060,13 @@ class MoonMap(Gtk.Widget):
             snap.pop()
             return
         i = self._seq[step]
-        if fade < 1.0:  # out of what was before
+        if fade < 1.0 and not (step == 0 and self.intro == 0):  # out of what was before
             snap.push_opacity(1.0 - fade)
             snap.append_texture(full() if step == 0 else self._one_tex(k, self._seq[step - 1], i), rect)
             snap.pop()
             snap.push_opacity(fade)
         snap.append_texture(self._one_tex(k, i), rect)
-        if fade < 1.0:
+        if fade < 1.0 and not (step == 0 and self.intro == 0):
             snap.pop()
 
     def _picture(self, k: float, draw, kind="all"):
@@ -17633,16 +17716,23 @@ class Window(Adw.ApplicationWindow):
             return
         # the Moon's maps first (the user: the map first, then the phases), each a page of the box; what's on them
         # is told at the box's end
+        # the order (the user, 2026-12-05): the plot on the Moon and its certificates, the sky's events, the maps
+        # place by place, then the rest (the Moon and the Sun today, the phases)
         maps = min(page) >= 240
         if maps:
-            for which, _title, _groups in MOON_MAPS:
-                box.append(MoonMap(which, page[0], page[1], halign=Gtk.Align.CENTER))
-        for i, (name, paras) in enumerate(data["parts"]):  # (no headline of the box's own: the user took it out)
+            box.append(MoonMap("dad", page[0], page[1], halign=Gtk.Align.CENTER))
+        parts = sorted(data["parts"], key=lambda p: p[0] != "Úkazy na obloze")
+        put_maps = maps
+        for i, (name, paras) in enumerate(parts):
+            if put_maps and name != "Úkazy na obloze":
+                put_maps = False
+                for which, _title, _groups in MOON_MAPS:
+                    box.append(MoonMap(which, page[0], page[1], halign=Gtk.Align.CENTER))  # (no headline of the box's own: the user took it out)
             h = Gtk.Label(label=GLib.markup_escape_text(name), use_markup=True, halign=Gtk.Align.START,
                           attributes=attrs, margin_top=6 if i else 0)
             h.add_css_class("day-head")
             box.append(h)
-            if i == 0 and data.get("strip"):
+            if name == "Měsíc dnes" and data.get("strip"):
                 box.append(MoonStrip(data["strip"], f * max(1.0, self._scale)))
             if name == "Slunce dnes" and sky_pic("sun_day"):  # the Sun's day beside a sunset's photo
                 url = sky_pic("sun_day")
@@ -17782,11 +17872,20 @@ class Window(Adw.ApplicationWindow):
                 self.sky_pop.popdown()
             return False
 
-        def timed() -> bool:  # (laid out by now: how many pages it has)
-            adj = self.sky_scroll.get_vadjustment()
-            page = max(1.0, adj.get_page_size())
-            pages = min(self.SKY_AUTO_PAGES, 1 + math.ceil(max(0.0, adj.get_upper() - page) / (page * 0.9)))
-            GLib.timeout_add_seconds(max(self.SKY_AUTO[1], pages * self.SKY_AUTO[2]) - 2, close)
+        def timed() -> bool:  # (laid out by now: how long all its pages take)
+            # the whole box, every page and the Moon's shows place by place, while nobody touches the computer
+            # (the user, 2026-12-05: shown when idle until all are shown); the mouse or a key: closed then
+            secs = max(self.SKY_AUTO[1], self.sky_pager.needed())
+            began = time.monotonic()
+
+            def check() -> bool:
+                if self._sky_shown is not shown or not self.sky_pop.get_visible():
+                    return False
+                if time.monotonic() - began >= secs or getattr(self, "_moved_at", 0.0) > began + 1:
+                    close()
+                    return False
+                return True
+            GLib.timeout_add_seconds(2, check)
             return False
         GLib.timeout_add_seconds(2, timed)
 

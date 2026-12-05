@@ -53,6 +53,8 @@ install -m 644 fonts/* "$DEST/fonts/"
 # Which commit this is (get.sh passes it; a checkout knows it), for the update check.
 echo "${RADIO_BEAT_VERSION:-$(git rev-parse HEAD 2>/dev/null || echo local)}" > "$DEST/VERSION"
 # App icon: BEAT + RADIO on a dark rounded square, drawn by tools/make_app_icon.py (appicon/).
+mkdir -p "$DEST/certs"  # (the Moon plot's certificates, shown in the Moon box)
+install -m 644 certs/*.jpg "$DEST/certs/"
 mkdir -p "$DEST/appicon"
 install -m 644 appicon/*.png "$DEST/appicon/"
 # Only big sizes: on a 2x-scaled screen a launcher stretches a small one (blurry) but shrinks a big one (sharp).

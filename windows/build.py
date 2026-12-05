@@ -18,7 +18,7 @@ RT = os.path.join(OUT, "runtime")
 PY = f"python{sys.version_info.major}.{sys.version_info.minor}"
 
 APP_FILES = ["radio_beat.py", "titles_cs.json", "days_cz.json", "logo-hd.png", "LICENSE", "README.md", "CHANGELOG.md"]
-APP_DIRS = ["fonts", "appicon"]
+APP_DIRS = ["fonts", "appicon", "certs"]
 EXES = ["python.exe", "pythonw.exe", f"{PY}.exe", "mpv.exe", "gdbus.exe", "gspawn-win64-helper.exe",
         "gspawn-win64-helper-console.exe"]
 # what's not needed of Python's own library
