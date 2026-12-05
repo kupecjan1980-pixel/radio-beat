@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.48.2"
+APP_VERSION = "0.48.3"
 
 import collections
 import ctypes
@@ -14411,6 +14411,8 @@ MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its st
 
 
 def moon_place_seconds(it: dict) -> float:
+    if it.get("style") == "dad":
+        return 25.0  # (the father's plot: a long story, the user wants it read in peace)
     return min(MOON_SHOW_PLACE[1], max(MOON_SHOW_PLACE[0], 6.0 + len(it.get("text", "")) / 28))
 
 
