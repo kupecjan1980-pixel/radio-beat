@@ -50,7 +50,7 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows\installer.iss
           Get-Item dist\RadioBeat-Windows-Setup.exe | Format-List Name, Length
 
-      - name: Try it: install, start, screenshot
+      - name: "Try it - install, start, screenshot"
         shell: pwsh
         run: |
           Start-Process dist\RadioBeat-Windows-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktop' -Wait
