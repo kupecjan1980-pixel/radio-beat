@@ -57,6 +57,7 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\RadioBeat"
           Get-ChildItem $app | Format-Table Name
           $env:GSK_RENDERER = "cairo"   # (no GPU on these machines)
+          $env:RADIO_BEAT_MPV_ARGS = "--ao=null"   # (no sound card either: mpv plays into nothing)
           $p = Start-Process "$app\runtime\bin\pythonw.exe" -ArgumentList "-X","utf8","`"$app\app\radio_beat.py`"" -WorkingDirectory "$app\app" -PassThru
           Start-Sleep 60
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
