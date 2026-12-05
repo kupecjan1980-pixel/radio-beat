@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.28** (2026-12-05) AC/DC v okně o skladbě: kapela se brala jako „AC“ (lomítko bez mezer už jména nedělí) a článek z Wikipedie se s lomítkem v názvu nenačetl – teď text z české Wikipedie i členové. Členové kapely: až 30, nejdřív současná sestava (Brian Johnson), pak bývalí a zemřelí, každý jen jednou. Windows: okénka (den, skladba, Měsíc…) přes celou obrazovku na svém místě nad obalem, ne posunutá doleva nahoru (GTK je kladlo bez zvětšení), a bez černého rámečku místo stínu. Poznámky v ozubeném kole: „Skóre počítače: 3 329 bodů, 1. místo ze 3 počítačů v databázi aplikace“ a pod tím celý žebříček (procesor, grafika, zapnutý/vypnutý)
+
 - **0.49.27** (2026-12-05) Automatická aktualizace se už nezasekne: kontrola, která se nevrátí, se po 10 minutách zkusí znovu (Windows na 0.49.24 přestal aktualizovat) a každý výsledek kontroly i instalace je v logu
 
 - **0.49.26** (2026-12-05) Skóre počítače: každý počítač jednou změří, jak rychle vylepšuje (AI zvětšení testovacího obrázku na GPU a zaostření na CPU), a znovu jen po výměně procesoru nebo grafiky; hub vede žebříček počítačů a obrázky dává tomu s nejvyšším skóre, který je zapnutý. V poznámkách v ozubeném kole: „Skóre počítače: 10 965 bodů, 1. místo z 3 počítačů v databázi aplikace“. Hry se nehlídají (aplikace se před hrou zavře). Počasí: když se teplota celý den mění nejvýš o stupeň, ±−1 °C (jedno číslo)

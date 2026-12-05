@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.27"
+APP_VERSION = "0.49.28"
 
 import collections
 import ctypes
@@ -724,7 +724,8 @@ def bare_song(song: str) -> str:
 
 
 def first_artist(artist: str) -> str:
-    return re.split(r"\s+(?:&|feat\.?|ft\.?|x|a|and)\s+|,|/", artist, flags=re.I)[0].strip()
+    # (a slash between artists only with spaces round it: AC/DC is one band, not "AC")
+    return re.split(r"\s+(?:&|feat\.?|ft\.?|x|a|and)\s+|,|\s+/\s*|\s*/\s+", artist, flags=re.I)[0].strip()
 
 
 def split_title(icy: str) -> tuple[str, str] | None:
@@ -1855,7 +1856,7 @@ def _wiki_about(query: str, title_ok, text_ok, langs=("cs", "en")) -> str | None
                 if not title_ok(hit["title"]):
                     continue
                 summary = _wiki(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/"
-                                f"{urllib.parse.quote(hit['title'].replace(' ', '_'))}")
+                                f"{urllib.parse.quote(hit['title'].replace(' ', '_'), safe='')}")
                 extract = summary.get("extract", "")
                 if summary.get("type") != "disambiguation" and text_ok(extract):
                     cz = extract if lang == "cs" else to_czech(extract)
@@ -1921,7 +1922,7 @@ def song_about(artist: str, song: str) -> str:
                 if t not in norm(hit["title"]):
                     continue
                 summary = _wiki(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/"
-                                f"{urllib.parse.quote(hit['title'].replace(' ', '_'))}")
+                                f"{urllib.parse.quote(hit['title'].replace(' ', '_'), safe='')}")
                 extract = summary.get("extract", "")
                 if a and a in norm(extract):
                     cz = extract if lang == "cs" else to_czech(extract)
@@ -2025,7 +2026,7 @@ def name_about(name: str, words: tuple, langs=("en", "cs")) -> str:
                 if norm(re.sub(r"\(.*?\)", "", hit["title"])) != n:
                     continue
                 summary = _wiki(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/"
-                                f"{urllib.parse.quote(hit['title'].replace(' ', '_'))}")
+                                f"{urllib.parse.quote(hit['title'].replace(' ', '_'), safe='')}")
                 if summary.get("type") == "disambiguation":  # "may refer to": the right one is further down
                     continue
                 extract = summary.get("extract", "")
@@ -6264,6 +6265,7 @@ class CacheShare:
                             free=free, cpu=_cpu_name(), gpu=e.gpu or ""), timeout=10))
                         self.faster = reply.get("faster") or ""
                         self.rank, self.of = int(reply.get("rank") or 0), int(reply.get("of") or 0)
+                        self.chart = reply.get("chart") or []
                 except (OSError, ValueError, AttributeError):
                     pass
             time.sleep(self.ALIVE_EVERY)
@@ -6413,6 +6415,7 @@ class CacheShare:
 
     faster = ""  # the faster computer on the network the hub named last ("": this one is the fastest on)
     rank = of = 0  # this computer's place in the hub's chart of computers by score, and how many are in it
+    chart: list = []  # the chart's top ten: name, score, CPU, GPU, on now, this one
     playing = staticmethod(lambda: True)  # (App: whether the radio plays here: then this computer gets the
     # pictures on the screen to make)
 
@@ -6891,6 +6894,26 @@ scale.vol-slider:hover slider { animation: pump 1s ease-in-out infinite; }
 row:hover .bob-arrow { animation: bob 900ms ease-in-out infinite; }
 .overlay-header button.gear-button:hover image { animation: tick 500ms steps(12) infinite; }  /* its own icon only, not the menu's */
 """
+if WIN:  # a box's own window there isn't see-through: the shadow round it came out as a black frame (the user)
+    CSS += b"popover.glass-menu > contents, popover > contents { box-shadow: none; margin: 0; }\n"
+
+
+def _thousands(n: float) -> str:
+    return f"{n:,.0f}".replace(",", " ")
+
+
+def _z(n: int) -> str:
+    """'z' or 'ze' before a number, as it's said: ze 3 (tří), z 5 (pěti), ze 7 (sedmi)…"""
+    said = n if n < 20 else n // 10 * 10 if n < 100 else 100 if n < 1000 else 1000
+    return "ze" if said in (2, 3, 4, 6, 7, 12, 13, 14, 16, 17, 20, 30, 40, 60, 70, 100) else "z"
+
+
+def _short_hw(name: str) -> str:
+    """A CPU's or GPU's name without its maker's trimmings: "AMD Ryzen 9 7950X3D 16-Core Processor" → "Ryzen 9
+    7950X3D", "AMD Radeon 780M Graphics (RADV PHOENIX)" → "Radeon 780M"."""
+    name = re.sub(r"\(.*?\)|\b(AMD|Intel\(R\)|Intel|NVIDIA|Core\(TM\)|\(R\)|\(TM\)|Graphics|Processor|CPU|"
+                  r"\d+-Core|with Radeon.*|@.*)\b", " ", name or "")
+    return re.sub(r"\s+", " ", name).strip()
 
 
 def mem_text(b: float) -> str:
@@ -9926,7 +9949,7 @@ def artist_dates(name: str) -> dict:
             if born:
                 out = {"born": born, "died": died, "band": not human}
                 if not human:
-                    out["members"] = _band_members(get, date, c)
+                    out["members"], out["mv"] = _band_members(get, date, c), 2  # (2: up to 30, current first)
                 return out
     except (OSError, ValueError, KeyError):
         return {"failed": True}  # (asked again another time)
@@ -9938,11 +9961,16 @@ _ROLE = re.compile(r"zpěv|kytar|bubeník|bicí|baskytar|klávesist|varhan|piani
 
 
 def _band_members(get, date, claims: dict) -> list:
-    """A band's members from Wikidata ("has part"): [{"name", "born", "died", "role", "left"}], the order
-    Wikidata gives (the founders, the singer, usually first); role: what they play, from their occupations."""
+    """A band's members from Wikidata ("has part", 30 at most): [{"name", "born", "died", "role", "left"}], the
+    ones in the band now first (in the order Wikidata gives: the founders, the singer, usually first), then the
+    ones who left, then the dead; role: what they play, from their occupations."""
     parts = [(st["mainsnak"]["datavalue"]["value"]["id"], "P582" in st.get("qualifiers", {}))
              for st in claims.get("P527", []) if st.get("rank") != "deprecated"
-             and st.get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id")][:12]
+             and st.get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id")]
+    stints: dict = {}  # (one entry for each time in the band: Phil Rudd's twice) → once, left only if every time ended
+    for q, left in parts:
+        stints[q] = stints.get(q, True) and left
+    parts = list(stints.items())[:30]
     if not parts:
         return []
     try:
@@ -9950,7 +9978,7 @@ def _band_members(get, date, claims: dict) -> list:
                    + "|".join(q for q, _ in parts))["entities"]
         jobs = {q: [(o.get("mainsnak", {}).get("datavalue", {}).get("value") or {}).get("id")
                     for o in ents.get(q, {}).get("claims", {}).get("P106", [])] for q, _ in parts}
-        all_jobs = sorted({j for js in jobs.values() for j in js if j})[:48]
+        all_jobs = sorted({j for js in jobs.values() for j in js if j})[:50]
         names = get("action=wbgetentities&props=labels&languages=cs&ids=" + "|".join(all_jobs))["entities"] \
             if all_jobs else {}
     except (OSError, ValueError, KeyError):
@@ -9969,7 +9997,8 @@ def _band_members(get, date, claims: dict) -> list:
         if label:
             out.append({"name": label, "born": date(c, "P569"), "died": date(c, "P570"),
                         "role": ", ".join(roles), "left": left})
-    return out
+    # the band as it is first (AC/DC: Brian Johnson was past the first 12), then who left, then who died
+    return sorted(out, key=lambda m: (bool(m["died"]), bool(m["left"])))
 
 
 def members_text(members: list) -> str:
@@ -18166,9 +18195,7 @@ class Window(Adw.ApplicationWindow):
         else:
             w, right = max(pw, min(W - 44, 460)), px + pw
         self.quality_fit.set_size_request(w, -1)
-        r = Gdk.Rectangle()
-        r.x, r.y, r.width, r.height = round(right - w), round(py - self.QUALITY_GAP), w, 1
-        pop.set_pointing_to(r)
+        self._anchor(pop, right - w, py - self.QUALITY_GAP, w, 1)
         GLib.idle_add(lambda: (pop.get_child().queue_draw(), False)[1])
 
     def _day_warm(self) -> bool:
@@ -18438,18 +18465,14 @@ class Window(Adw.ApplicationWindow):
             self.names_pop.set_position(Gtk.PositionType.BOTTOM)
             ok, at = self.compute_point(self.clock, Graphene.Point().init(x, y))
             if ok:
-                rect = Gdk.Rectangle()
-                rect.x, rect.y, rect.width, rect.height = round(at.x), round(at.y) - 1, w, 1
-                self.names_pop.set_pointing_to(rect)
+                self._anchor(self.names_pop, round(at.x), round(at.y) - 1, w, 1)
         else:
             glass.set_size_request(480, 420)
             self.names_scroll.set_size_request(440, 380)
             self.names_pop.set_position(Gtk.PositionType.LEFT)
             ok, b = self.names.compute_bounds(self.clock)
             if ok:
-                rect = Gdk.Rectangle()
-                rect.x, rect.y, rect.width, rect.height = round(b.get_x()) - 12, round(b.get_y()), 1, 1
-                self.names_pop.set_pointing_to(rect)
+                self._anchor(self.names_pop, round(b.get_x()) - 12, round(b.get_y()), 1, 1)
         self.names_pager.start((time.localtime().tm_yday, name_day()), top=not auto)
         glass.staged()
         glass.fresh_if_changed()
@@ -18562,9 +18585,7 @@ class Window(Adw.ApplicationWindow):
         self.song_scroll.set_size_request(w - 2 * r, h - 2 * r)
         ok, at = self.compute_point(self.clock, Graphene.Point().init(x, y))
         if ok:
-            rect = Gdk.Rectangle()
-            rect.x, rect.y, rect.width, rect.height = round(at.x), round(at.y) - 1, w, 1
-            self.song_pop.set_pointing_to(rect)
+            self._anchor(self.song_pop, round(at.x), round(at.y) - 1, w, 1)
         self.song_pager.start(tuple(self._song_parts()), top=not auto)
         glass.staged()
         glass.fresh_if_changed()
@@ -18743,9 +18764,7 @@ class Window(Adw.ApplicationWindow):
         self.sky_scroll.set_size_request(w - 2 * r, h - 2 * r)
         ok, at = self.compute_point(self.clock, Graphene.Point().init(x, y))
         if ok:
-            rect = Gdk.Rectangle()
-            rect.x, rect.y, rect.width, rect.height = round(at.x), round(at.y) - 1, w, 1
-            self.sky_pop.set_pointing_to(rect)
+            self._anchor(self.sky_pop, round(at.x), round(at.y) - 1, w, 1)
         data = self.app.sky or {}
         self.sky_pager.start((data.get("place"), tuple(n for n, _p in data.get("parts", ()))), top=not auto)
         glass.staged()
@@ -18912,9 +18931,7 @@ class Window(Adw.ApplicationWindow):
         scroll.set_size_request(w - 2 * r, h - 2 * r)
         ok, at = self.compute_point(self.clock, Graphene.Point().init(x, y))
         if ok:
-            rect = Gdk.Rectangle()
-            rect.x, rect.y, rect.width, rect.height = round(at.x), round(at.y) - 1, w, 1
-            pop.set_pointing_to(rect)
+            self._anchor(pop, round(at.x), round(at.y) - 1, w, 1)
         pager.start((which, tuple(n for n, _r in self._box_parts(which))), top=not auto)
         glass.staged()
         glass.fresh_if_changed()
@@ -19084,9 +19101,7 @@ class Window(Adw.ApplicationWindow):
             self.day_pop.set_position(Gtk.PositionType.BOTTOM)
             ok, at = self.compute_point(self.clock, Graphene.Point().init(x, y))
             if ok:
-                r = Gdk.Rectangle()
-                r.x, r.y, r.width, r.height = round(at.x), round(at.y) - 1, w, 1
-                self.day_pop.set_pointing_to(r)
+                self._anchor(self.day_pop, round(at.x), round(at.y) - 1, w, 1)
         else:  # no cover: beside the date and time as before
             glass.set_size_request(-1, -1)
             self.day_fit.set_size_request(-1, -1)
@@ -19101,9 +19116,7 @@ class Window(Adw.ApplicationWindow):
             self.day_pop.set_position(Gtk.PositionType.LEFT)
             ok, b = view.compute_bounds(self.clock)  # where it is, in the clock (the box's parent)
             if ok:
-                r = Gdk.Rectangle()
-                r.x, r.y, r.width, r.height = round(b.get_x()) - 12, round(b.get_y()), 1, max(1, round(b.get_height()))
-                self.day_pop.set_pointing_to(r)
+                self._anchor(self.day_pop, round(b.get_x()) - 12, round(b.get_y()), 1, max(1, round(b.get_height())))
         self.day_pop.get_child().staged()
         self.day_pop.get_child().fresh_if_changed()  # never an earlier picture behind it
         if not area:
@@ -19386,6 +19399,19 @@ class Window(Adw.ApplicationWindow):
     PUDDLE_MODES = ("DNES", "ZAJÍMAVOSTI", "AKTUALITY", "ZÍTRA", "POZÍTŘÍ", "HRÁLO")
     PUDDLE_SPEED = 7  # px a second the views scroll by themselves
     PUDDLE_WAIT = 15  # s before they start: after opening, a tab or the wheel
+
+    def _anchor(self, pop, x: float, y: float, w: float, h: float) -> None:
+        """A box's anchor (x, y, w, h in its parent's units). Zoomed (Windows, a 4K screen at 100 %), GTK places
+        the box from the anchor without the zoom: in full screen the day's box landed half its way from the
+        window's corner, over the song info (the user's photo). So the anchor goes in as GTK reads it: the zoomed
+        place less what GTK adds of the parent's (unzoomed) place."""
+        r = Gdk.Rectangle()
+        if ZOOM != 1:
+            ok, p = pop.get_parent().compute_point(self, Graphene.Point().init(0, 0))
+            px, py = (p.x, p.y) if ok else (0.0, 0.0)
+            x, y, w, h = ZOOM * x + (ZOOM - 1) * px, ZOOM * y + (ZOOM - 1) * py, w * ZOOM, h * ZOOM
+        r.x, r.y, r.width, r.height = round(x), round(y), max(1, round(w)), max(1, round(h))
+        pop.set_pointing_to(r)
 
     def cover_rect(self):
         """(left, top, right, bottom) of the cover as shown, in the window; None when there's none."""
@@ -21093,7 +21119,7 @@ class App(Adw.Application):
             except (OSError, ValueError):
                 App._dates = {}
         got = App._dates.get(name.lower())
-        if got is None or (got.get("band") and "members" not in got):  # (a band's members: asked once more)
+        if got is None or (got.get("band") and got.get("mv") != 2):  # (a band's members: asked once more)
             App._dates[name.lower()] = {}  # (asked)
             self._dates_queue.append(name)
             if not App._dates_busy:
@@ -23414,20 +23440,26 @@ class App(Adw.Application):
                                       self.score_text()) if x)
 
     def score_text(self) -> str:
-        """This computer's score and its place in the hub's chart (the user: "PC scored 10 965 points, placed 1st
-        in the app's database")."""
+        """This computer's score, its place in the hub's chart and the chart itself (the user: "scores 3 329
+        points, placed 1st out of 3 computers in the database": how many computers use the app, how strong)."""
         e = self.enhancer
         score = e.pc_score()
         if not score:
             return "Skóre počítače: měří se…" if e.ai is not None else ""
-        text = f"Skóre počítače: {score:,.0f} bodů".replace(",", " ")
+        text = f"Skóre počítače: {_thousands(score)} bodů"
         rank, of = self.share.rank, self.share.of
         if rank:
-            text += f", {rank}. místo z {of} {'počítače' if of == 1 else 'počítačů'} v databázi aplikace"
+            text += (f", {rank}. místo {_z(of)} {of} {'počítače' if of == 1 else 'počítačů'} v databázi aplikace"
+                     if of > 1 else ", jediný počítač v databázi aplikace")
         if self.share.faster:
             text += f"; obrázky teď vylepšuje rychlejší {self.share.faster.rsplit('-', 1)[0]}"
-        return text + " (AI zvětšení testovacího obrázku na GPU a zaostření na CPU; měří se znovu jen po výměně " \
-                      "procesoru nebo grafické karty)"
+        text += " (měří se jen jednou a znovu po výměně procesoru nebo grafické karty)"
+        rows = []
+        for i, c in enumerate(self.share.chart, 1):
+            parts = ", ".join(_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x)
+            rows.append(f"{i}. {c['name']}{' (tento)' if c.get('me') else ''}: {_thousands(c['score'])} bodů"
+                        + (f" – {parts}" if parts else "") + ("" if c.get("on") else ", teď vypnutý"))
+        return text + ("\nŽebříček počítačů:\n" + "\n".join(rows) if rows else "")
 
     def set_share(self, on: bool) -> None:
         self.settings["share"] = on

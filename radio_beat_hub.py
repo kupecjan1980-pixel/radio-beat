@@ -206,7 +206,10 @@ class Hub:
         with self.lock:  # its place in the chart of every computer that's been on (by score)
             above, of = self.db.execute("SELECT SUM(score > ?), COUNT(*) FROM computers WHERE score > 0",
                                         (mine,)).fetchone()
-        return {"faster": faster, "on": on, "rank": (above or 0) + 1 if mine > 0 else 0, "of": of or 0}
+        chart = [{"name": c["name"].rsplit("-", 1)[0], "score": c["score"], "cpu": c["cpu"], "gpu": c["gpu"],
+                  "on": c["on"], "me": c["name"] == by} for c in self.computers()[:10] if c["score"] and c["score"] > 0]
+        return {"faster": faster, "on": on, "rank": (above or 0) + 1 if mine > 0 else 0, "of": of or 0,
+                "chart": chart}
 
     def claim(self, name: str, by: str, info: dict | None = None) -> dict:
         """A computer about to make a picture asks first, so no two make the same one. state: "have" (it's here:
