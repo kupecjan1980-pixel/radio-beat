@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.30** (2026-12-05) Windows: konec blikání textu. 0.49.29 posouvalo okénka za GTK a GTK je hned vracelo – obě strany je přesouvaly pořád dokola (okénko o skladbě se překreslovalo 16 minut v kuse). Skutečná příčina posunutí okének: dorovnávání mezer (_day_true) při zvětšení 2× míchalo zvětšené a nezvětšené souřadnice a táhlo okénko do půli cesty k rohu okna; při zvětšení se teď vynechává a GTK dá okénko přesně nad obal samo (ověřeno: 876, 36 = cíl). Posuvník Ztmavení pozadí se použije a uloží až když se zastaví (ne v každém 5% kroku – každý krok znovu stylizoval celé okno)
+
 - **0.49.29** (2026-12-05) Windows přes celou obrazovku: okénka nad obalem (den, skladba, Měsíc, jména…) konečně na svém místě. GTK je tam kreslilo v polovičních souřadnicích (den vlevo přes informace o skladbě, skladba napůl mimo obal) a při tom tvrdilo, že je má správně – teď se okno okénka po zobrazení přesune podle toho, kde ho Windows opravdu má, a znovu po každém přeskládání. Ověřeno na 4K: levý okraj okénka přesně na obalu, bez černého rámečku
 
 - **0.49.28** (2026-12-05) AC/DC v okně o skladbě: kapela se brala jako „AC“ (lomítko bez mezer už jména nedělí) a článek z Wikipedie se s lomítkem v názvu nenačetl – teď text z české Wikipedie i členové. Členové kapely: až 30, nejdřív současná sestava (Brian Johnson), pak bývalí a zemřelí, každý jen jednou. Windows: okénka (den, skladba, Měsíc…) přes celou obrazovku na svém místě nad obalem, ne posunutá doleva nahoru (GTK je kladlo bez zvětšení), a bez černého rámečku místo stínu. Poznámky v ozubeném kole: „Skóre počítače: 3 329 bodů, 1. místo ze 3 počítačů v databázi aplikace“ a pod tím celý žebříček (procesor, grafika, zapnutý/vypnutý)

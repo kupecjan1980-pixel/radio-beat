@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.29"
+APP_VERSION = "0.49.30"
 
 import collections
 import ctypes
@@ -17849,6 +17849,18 @@ class Window(Adw.ApplicationWindow):
         self.connect("notify::is-active", lambda w, _: w.is_active() and setattr(w, "minimised", False))
         self.refresh()
 
+    def _shade_moved(self, scale) -> None:
+        """The darkening slider: applied (and saved) once it rests a moment, not at every 5 % step of a drag:
+        each one restyled the whole window, on Windows slowly, the text flickering (the user)."""
+        if getattr(self, "_shade_wait", 0):
+            GLib.source_remove(self._shade_wait)
+
+        def apply():
+            self._shade_wait = 0
+            self.app.set_look(shade=round(scale.get_value()))
+            return False
+        self._shade_wait = GLib.timeout_add(250, apply)
+
     def _settings_button(self) -> Gtk.Button:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)  # its room: Water.place
         group = Adw.PreferencesGroup()
@@ -17974,7 +17986,7 @@ class Window(Adw.ApplicationWindow):
         self.shade_scale.set_draw_value(True)
         self.shade_scale.set_value_pos(Gtk.PositionType.LEFT)
         self.shade_scale.set_format_value_func(lambda _s, v: f"{v:.0f} %")
-        self.shade_scale.connect("value-changed", lambda sc: self.app.set_look(shade=round(sc.get_value())))
+        self.shade_scale.connect("value-changed", self._shade_moved)
         shade.add_suffix(self.shade_scale)
         group.add(shade)
         start_full = Adw.SwitchRow(title="Spouštět na celou obrazovku",
@@ -19138,6 +19150,8 @@ class Window(Adw.ApplicationWindow):
         """The popover puts its box a few px off where it was pointed (a gap of its own, the theme's): measured
         once shown and moved by that, so it keeps exactly the gaps from the cover's edges and the slider."""
         pop = pop or self.day_pop
+        if ZOOM != 1:  # (zoomed, its measure mixes the zoomed and unzoomed places: it pulled the box half way
+            return False  # to the window's corner, Windows; there _anchor puts the box right itself)
         glass, content = pop.get_child(), self.get_content()
         ok, p = glass._where(content) if content and pop.get_visible() else (False, None)
         ok_c, cp = content.compute_point(glass.win, Graphene.Point().init(0, 0)) if ok else (False, None)
@@ -19409,51 +19423,11 @@ class Window(Adw.ApplicationWindow):
     PUDDLE_WAIT = 15  # s before they start: after opening, a tab or the wheel
 
     def _anchor(self, pop, x: float, y: float, w: float, h: float, place: tuple | None = None) -> None:
-        """A box's anchor (x, y, w, h in its parent's units). `place`: where the box's top left corner belongs, in
-        the window (the boxes over the cover). Zoomed (Windows, a 4K screen at 100 %), GTK puts such a box at half
-        the place it says it put it (the day's box over the song info: the user's photo), and moves it about again
-        when it lays it out anew: so the box's own window is moved where it belongs, from where Windows has it,
-        each time it's shown or laid out (_win_place)."""
+        """A box's anchor (x, y, w, h in its parent's units). (Windows zoomed: GTK puts the box right from this
+        itself; what put it half way to the window's corner was _day_true's measure, now skipped there.)"""
         r = Gdk.Rectangle()
         r.x, r.y, r.width, r.height = round(x), round(y), max(1, round(w)), max(1, round(h))
         pop.set_pointing_to(r)
-        if not (WIN and ZOOM != 1 and place and GdkWin32):
-            return
-        self.__dict__.setdefault("_pop_place", {})[id(pop)] = place
-        tries = [0]
-
-        def check():
-            if not pop.get_mapped() or pop.get_surface() is None or pop.get_width() <= 1:
-                tries[0] += 1
-                return tries[0] < 150  # (not shown yet: again in a moment; opening, the app is busy)
-            surf = pop.get_surface()
-            if not getattr(surf, "_rb_placed", False):  # (GTK lays the box out anew: in its place again)
-                surf._rb_placed = True
-                surf.connect("layout", lambda *_: GLib.idle_add(lambda: (self._win_place(pop), False)[1]))
-            self._win_place(pop)
-            return False
-        GLib.timeout_add(20, check)
-
-    def _win_place(self, pop) -> None:
-        """Moves a shown box's window (Windows) to its place (_anchor), from where Windows really has it."""
-        place = self.__dict__.get("_pop_place", {}).get(id(pop))
-        surf, main = pop.get_surface(), self.get_surface()
-        if not place or surf is None or main is None or not pop.get_mapped():
-            return
-        try:
-            u = ctypes.windll.user32
-            hwnd, mwnd = GdkWin32.Win32Surface.get_handle(surf), GdkWin32.Win32Surface.get_handle(main)
-            rc, mr = (ctypes.c_long * 4)(), (ctypes.c_long * 4)()
-            u.GetWindowRect(ctypes.c_void_p(hwnd), rc)
-            u.GetWindowRect(ctypes.c_void_p(mwnd), mr)
-            wx, wy = Gtk.Native.get_surface_transform(self)  # (the window's own frame round its content)
-            tx, ty = mr[0] + round(ZOOM * place[0] + wx), mr[1] + round(ZOOM * place[1] + wy)
-            if abs(tx - rc[0]) > 2 or abs(ty - rc[1]) > 2:
-                u.SetWindowPos(ctypes.c_void_p(hwnd), None, tx, ty, 0, 0,
-                               0x0001 | 0x0004 | 0x0010)  # (SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
-                print(f"Rádio Beat: okénko posunuto na své místo: {rc[0]}, {rc[1]} → {tx}, {ty}", file=sys.stderr)
-        except Exception as e:
-            print(f"Rádio Beat: okénko nejde posunout: {e}", file=sys.stderr)
 
     def cover_rect(self):
         """(left, top, right, bottom) of the cover as shown, in the window; None when there's none."""
