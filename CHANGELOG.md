@@ -2,6 +2,10 @@
 
 Číslování jako u Handheld Control: 0.MINOR.PATCH. Každá změna (commit) je nová verze: PATCH o jedna víc; větší novinka zvýší MINOR (PATCH znovu od 0). Starší verze očíslovány zpětně.
 
+## 0.48 — Měsíc pro gauč
+
+- **0.48.0** (2026-12-05) Mapy Měsíce jako přehlídka, čitelná i z gauče: nejdřív 5 s Měsíc bez popisků, pak 5 s se všemi názvy jako dosud, pak každé místo samo 5 s – kroužek kolem něj, šipka a vedle Měsíce velký název, jiná jména, velikost a popis – postupně všechna moře, krátery, hory, přistání i odvrácená strana. Přechody 1 s prolnutím; stránka mapy zůstane, dokud přehlídka neskončí, a příště pokračuje od dalšího místa
+
 ## 0.47 — Mikrofon
 
 - **0.47.8** (2026-12-05) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 31 nových písní, alb a kapel z historie dostalo český překlad, 36 překlad nepotřebuje

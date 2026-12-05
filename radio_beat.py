@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.47.8"
+APP_VERSION = "0.48.0"
 
 import collections
 import ctypes
@@ -14402,42 +14402,296 @@ def moon_map_draw(cr, which: str, w: float, h: float) -> list:
     return lost
 
 
+
+# The map as a show (the user, 2026-12-05: the names are too small to read from the couch): the Moon alone 5 s,
+# then with all its names 5 s, then each place on its own 5 s -- a circle round it, an arrow to it and its name and
+# story big beside the Moon -- one after another until all are shown. Each change a 1 s cross-fade.
+MOON_SHOW_STEP, MOON_SHOW_FADE = 5.0, 1.0
+
+
+def moon_map_photo(cr, which: str, w: float, h: float) -> None:
+    """The map's Moon alone (no names), as big as fits w by h."""
+    far = which == "far"
+    R = min(w, h) / 2 - 2
+    cr.save()
+    cr.translate(w / 2, h / 2)
+    if not _moon_photo(cr, R, 1.22, MOON_FAR if far else MOON_FACE):
+        if far:
+            cr.arc(0, 0, R, 0, 2 * math.pi)
+            cr.set_source_rgb(0.40, 0.41, 0.44)
+            cr.fill()
+        else:
+            _moon_drawn(cr, R, {"q": 0.0})
+    cr.restore()
+
+
+def moon_map_spots(which: str, w: float, h: float) -> list:
+    """Every place of the map `which`, in the order told: dicts with its texts, where it is on a w by h map (x, y)
+    and the radius of the circle round it."""
+    far = which == "far"
+    R = min(w, h) / 2 - 2
+    cx, cy = w / 2, h / 2
+    out = []
+    for head, rows, style in next(g for k, _t, g in MOON_MAPS if k == which):
+        for name, latin, lat, lon, size, text in rows:
+            la, lo = math.radians(lat), math.radians(lon - (180.0 if far else 0.0))
+            x, y, z = math.cos(la) * math.sin(lo), math.sin(la), math.cos(la) * math.cos(lo)
+            if z < 0.05:
+                n = math.hypot(x, y) or 1.0
+                x, y = x / n * 0.992, y / n * 0.992
+            km = float("".join(ch for ch in size.replace("\u00a0", "").split("km")[0] if ch.isdigit()) or 0) \
+                if "km" in size and style != "landing" else 0.0
+            r = min(R * 0.5, max(min(w, h) * 0.035, km / 2 / 1737 * R * 1.15))
+            measure = moon_measure(name, style)
+            if style == "landing":
+                facts = f"přistání {size}" if size else ""
+            elif style == "mount":
+                facts = ", ".join(p for p in (size if size.startswith("délka") else f"délka {size}" if size else "",
+                                              measure) if p)
+            else:
+                facts = ", ".join(p for p in (f"průměr {size}" if size else "", measure) if p)
+            facts = re.sub(r"(\d) (?=\d{3}\b)", "\\1\u00a0", facts)  # (2 600 km, 300 m: kept on one line)
+            facts = re.sub(r"(\d) (km|m)\b", "\\1\u00a0\\2", facts)
+            out.append({"name": name, "other": moon_names(name, latin), "style": style, "head": head,
+                        "text": text, "facts": facts, "x": cx + x * R, "y": cy - y * R, "r": r})
+    return out
+
+
+def moon_map_one_draw(cr, w: float, h: float, it: dict, font: str = "Sans") -> None:
+    """Over the bare Moon: the rest darkened, a circle round the place `it` (moon_map_spots), and beside the
+    Moon its name, other names, size and story, big, with an arrow to the circle."""
+    import cairo
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import PangoCairo
+    U = min(w, h) / 100
+    R = min(w, h) / 2 - 2
+    cx = w / 2
+    x, y, r = it["x"], it["y"], it["r"]
+    ink = MOON_INK[it["style"]]
+    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    cr.rectangle(0, 0, w, h)
+    cr.arc(x, y, r, 0, 2 * math.pi)
+    cr.set_source_rgba(0, 0, 0, 0.5)
+    cr.fill()
+    cr.set_fill_rule(cairo.FILL_RULE_WINDING)
+    for lw, col in ((U * 1.1, (0, 0, 0, 0.7)), (U * 0.55, (*ink, 1.0))):
+        cr.arc(x, y, r, 0, 2 * math.pi)
+        cr.set_line_width(lw)
+        cr.set_source_rgba(*col)
+        cr.stroke()
+    # where the words go: beside the Moon, on the side away from the place; over the Moon's other half when
+    # the map has little room beside it
+    side = (w - 2 * R) / 2
+    wide = side >= w * 0.2
+    left = x >= cx
+    box_w = (side + R * 0.3 - U * 6) if wide else w * 0.46  # (wide: over the Moon's near edge a little)
+    bx = U * 3 if left else w - U * 3 - box_w
+
+    def layout(text, size, family, bold, color):
+        lay = PangoCairo.create_layout(cr)
+        desc = Pango.FontDescription.from_string(family)
+        if bold:
+            desc.set_weight(Pango.Weight.SEMIBOLD)
+        desc.set_absolute_size(size * Pango.SCALE)
+        lay.set_font_description(desc)
+        lay.set_width(int(box_w * Pango.SCALE))
+        lay.set_wrap(Pango.WrapMode.WORD_CHAR)
+        lay.set_text(text, -1)
+        return lay, color
+
+    k = 1.0
+    for _ in range(8):  # smaller till it fits the height
+        parts = [(it["head"].upper(), U * 3.0 * k, "Oswald", False, (*ink, 0.85), U * 0.6 * k),
+                 (it["name"], U * 7.2 * k, "Oswald", True, (*ink, 1.0), U * 0.4 * k)]
+        if it["other"]:
+            parts.append((it["other"], U * 3.3 * k, font, False, (1, 1, 1, 0.75), U * 0.6 * k))
+        if it["facts"]:
+            parts.append((it["facts"], U * 3.9 * k, font, True, (1, 1, 1, 0.92), U * 1.4 * k))
+        if it["text"]:
+            parts.append((it["text"], U * 4.3 * k, font, False, (1, 1, 1, 0.97), 0))
+        lays = [(layout(t, sz, fam, b, col), gap) for t, sz, fam, b, col, gap in parts]
+        total = sum(lay.get_pixel_extents()[1].height + gap for (lay, _c), gap in lays)
+        if total <= h - U * 8:
+            break
+        k *= 0.9
+    pad = U * 1.8
+    by = min(max(U * 2 + pad, y - total / 2), h - U * 2 - pad - total)
+    cr.new_path()
+    rx0, ry0, rx1, ry1 = bx - pad, by - pad, bx + box_w + pad, by + total + pad
+    rad = U * 1.5
+    cr.arc(rx0 + rad, ry0 + rad, rad, math.pi, 1.5 * math.pi)
+    cr.arc(rx1 - rad, ry0 + rad, rad, 1.5 * math.pi, 0)
+    cr.arc(rx1 - rad, ry1 - rad, rad, 0, 0.5 * math.pi)
+    cr.arc(rx0 + rad, ry1 - rad, rad, 0.5 * math.pi, math.pi)
+    cr.close_path()
+    cr.set_source_rgba(0.04, 0.05, 0.08, 0.78)
+    cr.fill_preserve()
+    cr.set_source_rgba(*ink, 0.9)
+    cr.set_line_width(U * 0.3)
+    cr.stroke()
+    ty = by
+    for (lay, color), gap in lays:
+        cr.move_to(bx, ty)
+        cr.set_source_rgba(*color)
+        PangoCairo.show_layout(cr, lay)
+        ty += lay.get_pixel_extents()[1].height + gap
+    # the arrow: from the panel's edge facing the place to the circle
+    sx = rx1 if left else rx0
+    sy = min(max(y, ry0 + rad * 2), ry1 - rad * 2)
+    dx, dy = x - sx, y - sy
+    d = math.hypot(dx, dy)
+    if d > r + U * 3:
+        ux, uy = dx / d, dy / d
+        ex, ey = x - ux * (r + U * 0.8), y - uy * (r + U * 0.8)
+        head = U * 2.6
+        for lw, col in ((U * 1.3, (0, 0, 0, 0.7)), (U * 0.6, (*ink, 1.0))):
+            cr.move_to(sx, sy)
+            cr.line_to(ex - ux * head * 0.6, ey - uy * head * 0.6)
+            cr.set_line_width(lw)
+            cr.set_source_rgba(*col)
+            cr.stroke()
+        cr.move_to(ex, ey)
+        cr.line_to(ex - ux * head - uy * head * 0.55, ey - uy * head + ux * head * 0.55)
+        cr.line_to(ex - ux * head + uy * head * 0.55, ey - uy * head - ux * head * 0.55)
+        cr.close_path()
+        cr.set_source_rgba(0, 0, 0, 0.7)
+        cr.set_line_width(U * 0.6)
+        cr.stroke_preserve()
+        cr.set_source_rgba(*ink, 1.0)
+        cr.fill()
+
 class MoonMap(Gtk.Widget):
-    """In the Moon and Sun box: the Moon's map, a page of the box big, its names written on it. Kept as a
-    picture (made on the processor, once for a size and a photo)."""
+    """In the Moon and Sun box: the Moon's map, a page of the box big. Shown as a show while its page is on screen
+    (begin(), from the box's Pager): the Moon alone, then with all its names, then each place on its own, big
+    (MOON_SHOW_STEP s each, cross-faded); otherwise (scrolled to by hand) with all its names, as before. Its
+    pictures are made on the processor (once for a size and a photo; a place's when it comes)."""
 
     _pics: dict = {}
+    _resume: dict = {}  # which -> the place to go on from the next time (the user: not from the start over and over)
 
     def __init__(self, which: str, w: int, h: int, **kw):
         super().__init__(**kw)
         self.which, self.w, self.h = which, w, h
+        self.spots = moon_map_spots(which, w, h)
+        self.began = None  # monotonic s the show began; None: not playing (all names shown)
+        self.first = 0  # the place the show starts its places at
+        self._one = {}  # place index -> its overlay texture (the shown one and the next)
+        self._tick = None
+        self._shown = None
 
     def do_measure(self, orientation, for_size):
         n = self.w if orientation == Gtk.Orientation.HORIZONTAL else self.h
         return n, n, -1, -1
 
-    def do_snapshot(self, snap) -> None:
-        _native, k = _screen_scale(self)
-        key = (self.which, self.w, self.h, k, MOON_FACE["v"], MOON_FAR["v"])
+    # the show
+    def anim_seconds(self) -> float:
+        """How long the show runs from its start: the Moon alone, all names, each place left."""
+        return MOON_SHOW_STEP * (2 + len(self.spots) - self.first)
+
+    def anim_done(self) -> bool:
+        return self.began is not None and time.monotonic() - self.began >= self.anim_seconds() - 0.5
+
+    def begin(self) -> None:
+        self.first = MoonMap._resume.get(self.which, 0) % max(1, len(self.spots))
+        self.began = time.monotonic()
+        if self._tick is None:
+            self._tick = self.add_tick_callback(self._step)
+        self.queue_draw()
+
+    def stop(self) -> None:
+        self.began = None
+        self.queue_draw()
+
+    def _state(self) -> tuple:
+        """(step, fade 0..1 into it): step -2 the Moon alone, -1 all names, i >= 0 place first + i; None: off."""
+        if self.began is None:
+            return None, 1.0
+        t = time.monotonic() - self.began
+        n = int(t // MOON_SHOW_STEP)
+        last = 1 + len(self.spots) - self.first
+        if n > last:
+            return last - 2, 1.0
+        return n - 2, min(1.0, (t - n * MOON_SHOW_STEP) / MOON_SHOW_FADE) if n else 1.0
+
+    def _step(self, _w, _clock) -> bool:
+        if not self.get_mapped():
+            self._tick, self.began = None, None
+            return GLib.SOURCE_REMOVE
+        step, fade = self._state()
+        if step is not None and step >= 0:
+            i = self.first + step
+            into = time.monotonic() - self.began - (step + 2) * MOON_SHOW_STEP
+            if fade >= 1.0 and into > 3.0:
+                MoonMap._resume[self.which] = 0 if i + 1 >= len(self.spots) else i + 1  # (read: go on after it)
+            if fade >= 1.0 and into > 1.5 and i + 1 < len(self.spots):  # the next one drawn ahead, while still
+                self._one_tex(_screen_scale(self)[1], i + 1)
+        elif step == -1 and fade >= 1.0 and self.spots:  # (the first place drawn ahead too)
+            self._one_tex(_screen_scale(self)[1], self.first)
+        if (step, fade) != self._shown:
+            self.queue_draw()
+        return GLib.SOURCE_CONTINUE
+
+    def _tex(self, k: float, kind, draw):
+        key = (self.which, kind, self.w, self.h, k, MOON_FACE["v"], MOON_FAR["v"])
         tex = MoonMap._pics.get(key)
         if tex is None:
-            if len(MoonMap._pics) > 3:
+            if len(MoonMap._pics) > 8:
                 MoonMap._pics.clear()
-            tex = MoonMap._pics[key] = self._picture(k)
-        snap.append_texture(tex, Graphene.Rect().init(0, 0, self.w, self.h))
+            tex = MoonMap._pics[key] = self._picture(k, draw, kind)
+        return tex
 
-    def _picture(self, k: float):
+    def _one_tex(self, k: float, i: int):
+        key = (i, k, MOON_FACE["v"], MOON_FAR["v"])
+        tex = self._one.get(key)
+        if tex is None:
+            for old in [o for o in self._one if o[0] not in (i - 1, i, i + 1)]:
+                del self._one[old]
+            it = self.spots[i]
+            font = self.get_pango_context().get_font_description().get_family() or "Sans"
+            tex = self._one[key] = self._picture(k, lambda cr: moon_map_one_draw(cr, self.w, self.h, it, font), "one")
+        return tex
+
+    def do_snapshot(self, snap) -> None:
+        _native, k = _screen_scale(self)
+        rect = Graphene.Rect().init(0, 0, self.w, self.h)
+        full = lambda: self._tex(k, "all", lambda cr: moon_map_draw(cr, self.which, self.w, self.h))
+        step, fade = self._state()
+        self._shown = (step, fade)
+        if step is None:
+            snap.append_texture(full(), rect)
+            return
+        bare = self._tex(k, "bare", lambda cr: moon_map_photo(cr, self.which, self.w, self.h))
+        snap.append_texture(bare, rect)
+        if step == -2:
+            return
+        if step == -1:
+            snap.push_opacity(fade)
+            snap.append_texture(full(), rect)
+            snap.pop()
+            return
+        i = self.first + step
+        if fade < 1.0:  # out of what was before
+            snap.push_opacity(1.0 - fade)
+            snap.append_texture(full() if step == 0 else self._one_tex(k, i - 1), rect)
+            snap.pop()
+            snap.push_opacity(fade)
+        snap.append_texture(self._one_tex(k, i), rect)
+        if fade < 1.0:
+            snap.pop()
+
+    def _picture(self, k: float, draw, kind="all"):
         import cairo
         t0 = time.monotonic()
         W, H = max(1, round(self.w * k)), max(1, round(self.h * k))
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
         cr = cairo.Context(surf)
         cr.scale(k, k)
-        lost = moon_map_draw(cr, self.which, self.w, self.h)
+        lost = draw(cr)
         surf.flush()
-        print(f"Rádio Beat: mapa Měsíce ({self.which}) {W}×{H} px nakreslena za "
-              f"{round((time.monotonic() - t0) * 1000)} ms" + (f"; bez místa: {', '.join(lost)}" if lost else ""),
-              file=sys.stderr)
+        if kind == "all":
+            print(f"Rádio Beat: mapa Měsíce ({self.which}) {W}×{H} px nakreslena za "
+                  f"{round((time.monotonic() - t0) * 1000)} ms" + (f"; bez místa: {', '.join(lost)}" if lost else ""),
+                  file=sys.stderr)
         return Gdk.MemoryTexture.new(W, H, Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED,
                                      GLib.Bytes.new(bytes(surf.get_data())), surf.get_stride())
 
@@ -15326,6 +15580,7 @@ class Pager:
         self.hold_till = 0.0  # the wheel moved it: left alone till then
         self._tick = None
         self._at = self._since = self._slide = None
+        self._show = None
 
     def start(self, key, top: bool = False) -> None:
         """Shown: it goes on from the page after the last one read, however it opens (by itself, the mouse, a
@@ -15339,14 +15594,47 @@ class Pager:
             self._tick = self.scroll.add_tick_callback(self._step)
 
     def needed(self) -> float:
-        """s to show every page once (each HOLD, the slides between); 0 when it all fits on one."""
+        """s to show every page once (each HOLD, a show's page as long as its show, the slides between); 0 when
+        it all fits on one."""
         adj = self.scroll.get_vadjustment()
         page = adj.get_page_size()
         end = max(0.0, adj.get_upper() - page)
         if page <= 1 or end <= 1:
             return 0.0
         pages = 1 + math.ceil(end / (page * 0.9))
-        return pages * self.HOLD + (pages - 1) * self.SLIDE + 1.0
+        shows = sum(max(0.0, a.anim_seconds() - self.HOLD) for a in self._shows())
+        return pages * self.HOLD + shows + (pages - 1) * self.SLIDE + 1.0
+
+    def _shows(self) -> list:
+        """The rows that play a show of their own while their page is on screen (the Moon's maps)."""
+        box = self.scroll.get_child()
+        box = box.get_child() if isinstance(box, Gtk.Viewport) else box
+        out, c = [], box.get_first_child() if box is not None else None
+        while c is not None:
+            if hasattr(c, "anim_seconds"):
+                out.append(c)
+            c = c.get_next_sibling()
+        return out
+
+    def _show_at(self, at: float, page: float):
+        """The show filling the page that starts at `at`, or None."""
+        box = self.scroll.get_child()
+        box = box.get_child() if isinstance(box, Gtk.Viewport) else box
+        for c in self._shows():
+            ok, b = c.compute_bounds(box)
+            if ok and c.get_visible() and b.get_y() <= at + page * 0.3 and b.get_y() + b.get_height() >= at + page * 0.7:
+                return c
+        return None
+
+    def _page_began(self, page: float) -> None:
+        """A page is on screen from now: its show (if it has one) starts; the others stop."""
+        show = self._show_at(self._at, page)
+        for c in self._shows():
+            if c is not show and c.began is not None:
+                c.stop()
+        if show is not None:
+            show.begin()
+        self._show = show
 
     def touched(self, seconds: float = 8.0) -> None:
         self.hold_till = time.monotonic() + seconds
@@ -15386,11 +15674,13 @@ class Pager:
             self._at = min(self._at, end)
             adj.set_value(self._at)
             self._since = now
+            self._page_began(page)
             return GLib.SOURCE_CONTINUE
         if time.monotonic() < self.hold_till:
             return GLib.SOURCE_CONTINUE
         if self._since is None:  # let go of after the wheel: read on from here
             self._at, self._since = adj.get_value(), now
+            self._page_began(page)
         if not self._slide and abs(adj.get_value() - min(self._at, end)) > 0.6:
             adj.set_value(min(self._at, end))  # (the contents filled anew under it: back where it was)
         if self._slide:
@@ -15401,10 +15691,15 @@ class Pager:
             adj.set_value(round((a + (b - a) * e) * k) / k)
             if f >= 1.0:
                 self._slide, self._at, self._since = None, b, now
+                self._page_began(page)
             return GLib.SOURCE_CONTINUE
-        if now - self._since >= self.READ:  # read (enough of it): the next showing goes on after it
+        show = self._show
+        hold = show.anim_seconds() if show is not None and show.began is not None else self.HOLD
+        if show is not None and show.began is not None:  # a show's page is read when its show is over
+            self.next = self._after(self._at, page, end) if show.anim_done() else self._at
+        elif now - self._since >= self.READ:  # read (enough of it): the next showing goes on after it
             self.next = self._after(self._at, page, end)
-        if now - self._since >= self.HOLD and end > 1:
+        if now - self._since >= hold and end > 1:
             self._slide = (now, adj.get_value(), self._after(self._at, page, end))
         return GLib.SOURCE_CONTINUE
 
