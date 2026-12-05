@@ -1,0 +1,90 @@
+# Rádio Beat for Windows (Vojtěch / Adalbert edition): the setup .exe built on a Windows machine, tried there
+# (installed, started, a screenshot taken), and put on the release "windows" -- the download link that stays:
+# https://github.com/kupecjan1980-pixel/radio-beat/releases/download/windows/RadioBeat-Windows-Setup.exe
+# The installed app updates its own files from GitHub like the Linux one, so this only needs running when the
+# runtime (Python, GTK, mpv) or the packing changes: by hand (Actions → Windows → Run workflow) or a windows/ change.
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-python-cairo
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-mpv
+            mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-ca-certificates
+
+      - name: Pack the runtime and the app
+        run: |
+          glib-compile-schemas /ucrt64/share/glib-2.0/schemas
+          gdk-pixbuf-query-loaders --update-cache || true
+          python windows/build.py
+
+      - name: Make the setup .exe
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" windows\installer.iss
+          Get-Item dist\RadioBeat-Windows-Setup.exe | Format-List Name, Length
+
+      - name: Try it: install, start, screenshot
+        shell: pwsh
+        run: |
+          Start-Process dist\RadioBeat-Windows-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktop' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\RadioBeat"
+          Get-ChildItem $app | Format-Table Name
+          $env:GSK_RENDERER = "cairo"   # (no GPU on these machines)
+          $p = Start-Process "$app\runtime\bin\pythonw.exe" -ArgumentList "`"$app\app\radio_beat.py`"" -WorkingDirectory "$app\app" -PassThru
+          Start-Sleep 45
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\dist\screenshot.png")
+          Get-Process | Where-Object { $_.ProcessName -match 'python|mpv' } | Format-Table ProcessName, Id, WS
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Get-Process mpv -ErrorAction SilentlyContinue | Stop-Process -Force
+          Copy-Item "$env:USERPROFILE\.local\state\radio-beat\radio-beat.log" dist\ -ErrorAction SilentlyContinue
+          if (Test-Path dist\radio-beat.log) { Get-Content dist\radio-beat.log -Tail 80 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test
+          path: |
+            dist/screenshot.png
+            dist/radio-beat.log
+
+      - name: Put it on the release "windows"
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view windows 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create windows --prerelease --title "Rádio Beat pro Windows (Vojtěch / Adalbert edition)" --notes "Instalátor pro Windows 10/11 (64 bit): stáhnout RadioBeat-Windows-Setup.exe a spustit. Nepotřebuje administrátora; aplikace se pak sama aktualizuje."
+          }
+          gh release upload windows dist\RadioBeat-Windows-Setup.exe --clobber

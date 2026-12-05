@@ -2,6 +2,10 @@
 
 Číslování jako u Handheld Control: 0.MINOR.PATCH. Každá změna (commit) je nová verze: PATCH o jedna víc; větší novinka zvýší MINOR (PATCH znovu od 0). Starší verze očíslovány zpětně.
 
+## 0.49 — Windows
+
+- **0.49.0** (2026-12-05) Rádio Beat pro Windows (Vojtěch / Adalbert edition): instalátor bez administrátora (Python, GTK 4 a mpv přibalené), mpv přes pojmenovanou rouru, aktualizace stažením souborů z GitHubu, písma Anton a Oswald pro uživatele, zavření okna aplikaci ukončí (na Windows není ikona v liště). Co má jen Linux (PipeWire, Sound Blaster X3, mikrofon, AI obrázky) je tam vypnuté. Pozemek pana doktora v přehlídce Měsíce teď celou minutu
+
 ## 0.48 — Měsíc pro gauč
 
 - **0.48.4** (2026-12-05) Pozemek na Měsíci: „emeritní lékař“ místo „lékař v důchodu“

@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.48.4"
+APP_VERSION = "0.49.0"
 
 import collections
 import ctypes
@@ -45,6 +45,42 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# Windows (the Vojtěch / Adalbert edition, 2026-12-05): the same app on Python, GTK 4 and mpv from MSYS2, packed by
+# windows/build.py; what only Linux has (PipeWire, the tray over D-Bus, the Sound Blaster X3, AI pictures) is off
+WIN = sys.platform == "win32"
+EDITION = "Vojtěch / Adalbert edition" if WIN else ""
+if WIN:
+    # the bundled runtime's programs (mpv) found next to this Python; no console window for anything started
+    os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
+    _popen_init = subprocess.Popen.__init__
+
+    def _popen_quiet(self, *args, **kw):
+        kw.pop("preexec_fn", None)
+        if kw.pop("start_new_session", False):
+            kw["creationflags"] = kw.get("creationflags", 0) | 0x00000008  # DETACHED_PROCESS
+        kw["creationflags"] = kw.get("creationflags", 0) | 0x08000000  # CREATE_NO_WINDOW
+        _popen_init(self, *args, **kw)
+    subprocess.Popen.__init__ = _popen_quiet
+
+    def _kill_children_with_us() -> None:
+        """A job object that ends every process this one starts (mpv) when it ends, however it ends."""
+        try:
+            k32 = ctypes.windll.kernel32
+            job = k32.CreateJobObjectW(None, None)
+
+            class _Limits(ctypes.Structure):
+                _fields_ = [("a", ctypes.c_int64 * 2), ("flags", ctypes.c_uint32), ("b", ctypes.c_size_t * 2),
+                            ("c", ctypes.c_uint32), ("d", ctypes.c_size_t), ("e", ctypes.c_uint32),
+                            ("f", ctypes.c_uint32), ("io", ctypes.c_uint64 * 6), ("g", ctypes.c_size_t * 4)]
+            lim = _Limits()
+            lim.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            k32.SetInformationJobObject(job, 9, ctypes.byref(lim), ctypes.sizeof(lim))
+            k32.AssignProcessToJobObject(job, k32.GetCurrentProcess())
+            globals()["_JOB"] = job  # (kept open as long as we run)
+        except (OSError, AttributeError):
+            pass
+    _kill_children_with_us()
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -62,7 +98,7 @@ for _var in ("OMP_PROC_BIND", "OMP_PLACES", "GOMP_CPU_AFFINITY"):
 CONFIG = os.path.join(GLib.get_user_config_dir(), "radio-beat")
 SETTINGS = os.path.join(CONFIG, "settings.json")
 AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart", f"{APP_ID}.desktop")
-UA = "RadioBeat-Linux/1.0"
+UA = "RadioBeat-Windows/1.0" if WIN else "RadioBeat-Linux/1.0"
 
 # (id, label, url). Radio Beat has no FLAC stream today (checked 2026-10-25);
 # FLAC_CANDIDATES are probed at start and added on top if one ever answers.
@@ -123,6 +159,20 @@ def probe_flac() -> str | None:
 def launcher() -> str:
     exe = os.path.expanduser("~/.local/bin/radio-beat")
     return exe if os.path.exists(exe) else f"{sys.executable} {os.path.realpath(__file__)}"
+
+
+def restart_later(delay: int, *args: str) -> None:
+    """This app started again `delay` s from now (after this one has quit), with `args`."""
+    args = [a for a in args if a]
+    if WIN:
+        subprocess.Popen([sys.executable, os.path.realpath(__file__), f"--after={delay}", *args],
+                         start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        return
+    subprocess.Popen(["systemctl", "--user", "try-restart", "radio-beat-hub.service"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # (the shared server, where it runs)
+    subprocess.Popen(["sh", "-c", f"sleep {delay}; exec {launcher()} {' '.join(args)}"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def autostart_on() -> bool:
@@ -366,8 +416,40 @@ def remote_version(sha: str) -> str:
         return ""
 
 
+def run_update_windows() -> str | None:
+    """Windows: the GitHub commit's files (a zip of the repository) over this app's folder, VERSION written; the
+    runtime (Python, GTK, mpv) stays as the installer put it. Error text or None."""
+    import io
+    import zipfile
+    sha = LATEST.get("sha", "")
+    if not sha:
+        return "neznámá verze"
+    try:
+        req = urllib.request.Request(f"https://codeload.github.com/{REPO}/zip/{sha}", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = r.read()
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for info in z.infolist():
+                rel = info.filename.split("/", 1)[1] if "/" in info.filename else ""
+                if not rel or info.is_dir() or rel.startswith((".github/", "tools/", "windows/")):
+                    continue
+                dest = os.path.join(HERE, *rel.split("/"))
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                tmp = dest + ".new"
+                with open(tmp, "wb") as f:
+                    f.write(z.read(info))
+                os.replace(tmp, dest)
+        with open(os.path.join(HERE, "VERSION"), "w") as f:
+            f.write(sha + "\n")
+    except (OSError, ValueError, zipfile.BadZipFile) as e:
+        return str(e)
+    return None
+
+
 def run_update() -> str | None:
     """Installs the GitHub version (the same get.sh as the first install); error text or None."""
+    if WIN:
+        return run_update_windows()
     # get.sh of that very commit: raw.githubusercontent.com serves master's files
     # from a cache that lags a few minutes behind.
     sha = LATEST.get("sha", "")
@@ -2333,6 +2415,35 @@ def mpv_command(sock_dir: str) -> list[str] | None:
     return None
 
 
+class _WinPipe:
+    """A client end of mpv's named pipe, opened for overlapped I/O: reading (a thread waits for mpv's events) and
+    writing (commands from the main loop) at the same time, which a plain file handle would serialize."""
+
+    def __init__(self, path: str):
+        import _winapi
+        self._w = _winapi
+        self.h = _winapi.CreateFile(path, _winapi.GENERIC_READ | _winapi.GENERIC_WRITE, 0, _winapi.NULL,
+                                    _winapi.OPEN_EXISTING, _winapi.FILE_FLAG_OVERLAPPED, _winapi.NULL)
+
+    def sendall(self, data: bytes) -> None:
+        ov, _err = self._w.WriteFile(self.h, data, overlapped=True)
+        ov.GetOverlappedResult(True)
+
+    def recv(self, n: int) -> bytes:
+        try:
+            ov, err = self._w.ReadFile(self.h, n, overlapped=True)
+            ov.GetOverlappedResult(True)
+            return ov.getbuffer().tobytes()
+        except OSError:
+            return b""
+
+    def close(self) -> None:
+        try:
+            self._w.CloseHandle(self.h)
+        except OSError:
+            pass
+
+
 class Mpv:
     """mpv child process over JSON IPC; property changes arrive on `on_prop`
     ("mpv-exit" when mpv goes away)."""
@@ -2349,6 +2460,7 @@ class Mpv:
             os.remove(self.sock_path)
         except FileNotFoundError:
             pass
+        self.pipe = rf"\\.\pipe\radio-beat-mpv-{os.getpid()}{'-' + name if name else ''}" if WIN else None
         cmd = mpv_command(sock_dir)
         if not cmd:
             raise RuntimeError("Chybí mpv (balíček systému, nebo z Flathubu: flatpak install flathub io.mpv.Mpv)")
@@ -2357,13 +2469,13 @@ class Mpv:
         self.proc = subprocess.Popen(
             # --load-scripts=no: no MPRIS plugin, the app shows itself as the player (Mpris)
             [*cmd, "--idle=yes", "--no-video", "--load-scripts=no", "--no-terminal", "--force-window=no",
-             "--title=Rádio Beat", f"--audio-client-name={CLIENT_NAME}", f"--input-ipc-server={self.sock_path}",
+             "--title=Rádio Beat", f"--audio-client-name={CLIENT_NAME}", f"--input-ipc-server={self.pipe or self.sock_path}",
              "--cache=yes", "--demuxer-max-bytes=4MiB", "--network-timeout=15",
              # let ffmpeg pick a dropped HTTP stream up again by itself
              "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5",
              *os.environ.get("RADIO_BEAT_MPV_ARGS", "").split()],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
-            preexec_fn=_die_with_parent,
+            **({} if WIN else {"preexec_fn": _die_with_parent}),
         )
         err.close()
         self.err_path = err_path
@@ -2375,9 +2487,17 @@ class Mpv:
         # a Flatpak mpv takes a few seconds the first time, and longer right after the computer starts (the
         # DeskMini, Bazzite: the 15 s waited before ran out and the app only said "[Errno 2] … neexistuje")
         end = time.monotonic() + 60
-        while not os.path.exists(self.sock_path) and self.proc.poll() is None and time.monotonic() < end:
+        if WIN:  # (the pipe is there once mpv has made it: tried till it opens)
+            self.sock = None
+            while self.proc.poll() is None and time.monotonic() < end:
+                try:
+                    self.sock = _WinPipe(self.pipe)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        while not WIN and not os.path.exists(self.sock_path) and self.proc.poll() is None and time.monotonic() < end:
             time.sleep(0.05)
-        if not os.path.exists(self.sock_path):
+        if (self.sock is None) if WIN else not os.path.exists(self.sock_path):
             code = self.proc.poll()
             if code is None:
                 self.proc.kill()
@@ -2389,8 +2509,9 @@ class Mpv:
             raise RuntimeError(("mpv se nespustil" + (f" (skončil s kódem {code})" if code is not None
                                                       else " (do minuty neodpověděl)"))
                                + (f": {said}" if said else "") + "; zkusí se znovu")
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.connect(self.sock_path)
+        if not WIN:
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.connect(self.sock_path)
         self.lock = threading.Lock()
         threading.Thread(target=self._reader, daemon=True).start()
         for i, prop in enumerate(self.PROPS):
@@ -14412,7 +14533,7 @@ MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its st
 
 def moon_place_seconds(it: dict) -> float:
     if it.get("style") == "dad":
-        return 25.0  # (the father's plot: a long story, the user wants it read in peace)
+        return 60.0  # (the father's plot: the user wants it on for a whole minute)
     return min(MOON_SHOW_PLACE[1], max(MOON_SHOW_PLACE[0], 6.0 + len(it.get("text", "")) / 28))
 
 
@@ -16254,12 +16375,37 @@ BEAT_CSS = """
 """
 
 
+def _load_fonts_windows(files: list) -> bool:
+    """Windows: the fonts installed for this user (their fonts folder and registry, as Windows 10+ does it without
+    an administrator; the installer does the same) and added to this session at once."""
+    import winreg
+    ok = True
+    dest = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")
+    names = {"Anton-Regular.ttf": "Anton (TrueType)", "Oswald.ttf": "Oswald (TrueType)"}
+    try:
+        os.makedirs(dest, exist_ok=True)
+        key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows NT\CurrentVersion\Fonts")
+        for f in files:
+            to = os.path.join(dest, os.path.basename(f))
+            if not os.path.exists(to):
+                shutil.copyfile(f, to)
+            winreg.SetValueEx(key, names.get(os.path.basename(f), os.path.basename(f)), 0, winreg.REG_SZ, to)
+            ok = bool(ctypes.windll.gdi32.AddFontResourceExW(to, 0, None)) and ok
+        winreg.CloseKey(key)
+    except OSError as e:
+        print(f"písma: {e}", file=sys.stderr)
+        return False
+    return ok
+
+
 def load_fonts() -> bool:
     """The Beat Radio fonts for this app only (Pango 1.56+), else copied to
     ~/.local/share/fonts, where they're found from the next start."""
     files = [os.path.join(FONTS_DIR, f) for f in FONT_FILES]
     if not all(os.path.exists(f) for f in files):
         return False
+    if WIN:
+        return _load_fonts_windows(files)
     try:
         gi.require_version("PangoCairo", "1.0")
         from gi.repository import PangoCairo
@@ -16287,7 +16433,8 @@ TEXT_PT = {"song": 24, "artist": 16.5, "album": 13, "facts": 10.5, "status": 10,
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Rádio Beat", default_width=420, default_height=620)
+        super().__init__(application=app, title="Rádio Beat" + (f" – {EDITION}" if EDITION else ""),
+                         default_width=420, default_height=620)
         self.app = app
         self.set_icon_name(APP_ID)
         self._scale = 1.0
@@ -19439,6 +19586,9 @@ class Window(Adw.ApplicationWindow):
         return False
 
     def on_close(self, *_):
+        if self.app.tray is None:  # no tray icon to bring it back (Windows): closing quits
+            self.app.quit_all()
+            return True
         self.set_visible(False)  # keeps playing; the tray icon brings it back
         return True
 
@@ -19577,7 +19727,8 @@ class App(Adw.Application):
     BACK_EVERY = 600  # s: on a backup stream, how often the chosen one (AAC 128) is tried again
 
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+                         | (Gio.ApplicationFlags.NON_UNIQUE if WIN else 0))  # (no D-Bus on Windows)
         self.settings = load_settings()
         self.streams = list(STREAMS)
         self.win: Window | None = None
@@ -19767,7 +19918,8 @@ class App(Adw.Application):
                                                       name_about("Rádio Beat", HOST_WORDS + MUSIC_WORDS, ("cs", "en"))),
                          daemon=True).start()
         threading.Thread(target=self._load_past, daemon=True).start()
-        threading.Thread(target=self._install_upscaler, daemon=True).start()
+        if not WIN:  # (the AI enhancer's programs are Linux ones)
+            threading.Thread(target=self._install_upscaler, daemon=True).start()
         if self.card_on():
             self.card.start()
         self.start_mpv()
@@ -19778,11 +19930,13 @@ class App(Adw.Application):
         GLib.timeout_add_seconds(3, lambda: (self.weather_tick(), False)[1])
         GLib.timeout_add_seconds(1200, lambda: (self.weather_tick(), True)[1])  # every 20 minutes
         try:
-            self.mpris = Mpris(self)
+            if not WIN:  # (no session bus there: closing the window quits instead)
+                self.mpris = Mpris(self)
         except GLib.Error as e:
             print(f"no media controls: {e}", file=sys.stderr)
         try:
-            self.tray = Tray(self)
+            if not WIN:
+                self.tray = Tray(self)
         except GLib.Error as e:
             print(f"no tray icon: {e}", file=sys.stderr)
         self.hold()  # runs on with the window closed
@@ -20126,11 +20280,7 @@ class App(Adw.Application):
         # Start the new version once this one is gone (same app id), then quit; with the window only if it was up.
         shown = self.win is not None and self.win.get_visible()
         # the shared server too, on the computer running it (nothing happens elsewhere)
-        subprocess.Popen(["systemctl", "--user", "try-restart", "radio-beat-hub.service"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.Popen(["sh", "-c", f"sleep 2; exec {launcher()}{' --restarted' if shown else ' --hidden'}{self._wake_arg()}"],
-                         start_new_session=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        restart_later(2, "--restarted" if shown else "--hidden", self._wake_arg().strip())
         self.quit_all()
         return False
 
@@ -20868,9 +21018,7 @@ class App(Adw.Application):
                 return
             win = getattr(self, "win", None)
             shown = win is not None and win.get_visible()
-            subprocess.Popen(["sh", "-c", f"sleep 4; exec {launcher()}{' --restarted' if shown else ' --hidden'}{self._wake_arg()}"],
-                             start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            restart_later(4, "--restarted" if shown else "--hidden", self._wake_arg().strip())
             GLib.idle_add(lambda: (self.quit_all(), False)[1])
             time.sleep(2.5)  # the main loop may be stuck in the renderer: then without it
             for p in (getattr(getattr(self, "mpv", None), "proc", None), getattr(getattr(self, "tmpv", None), "proc", None),
@@ -22505,5 +22653,8 @@ def start_log() -> None:
 
 
 if __name__ == "__main__":
+    for _a in [a for a in sys.argv if a.startswith("--after=")]:  # (restarted: the old one quits meanwhile)
+        sys.argv.remove(_a)
+        time.sleep(float(_a.split("=", 1)[1] or 0))
     start_log()
     sys.exit(App().run(sys.argv))
