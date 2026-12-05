@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.10** (2026-12-05) Nástroj tools/refresh_facts.py: jednou projde všechny písně v historii a opraví uložené datum vydání podle 0.49.9 (tady, ve sdílené databázi i na DeskMini)
+
 - **0.49.9** (2026-12-05) Kdy písnička vyšla: když ji MusicBrainz má na albu bez data (Schelingerova „Jsem prý blázen jen“ z alba HRRR na ně, 1977), bere se rok toho alba z Deezeru, pokud je starší; a když by první vydání bylo až po smrti zpěváka, ukáže se „Nahráno nejpozději (rok smrti), vydáno až po smrti“ – vždy to dřívější datum
 
 - **0.49.8** (2026-12-05) Listina k pozemku: z data narození jen ročník 1953 (den a měsíc zakryté), v popisu „ročník 1953“
