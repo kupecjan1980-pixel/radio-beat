@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.12** (2026-12-05) Windows: kreslení přes GPU (OpenGL) zapnuto: GTK 4.24 ho na Windows pouští jen s DirectComposition, která je v něm za ladicím přepínačem – bez ní kreslil každý počítač procesorem (pomalé otevírání skleněných nabídek, ~2 jádra); s ní na PC se 7900 XTX GPU funguje i vedle RivaTuneru. A zvuk při každém spuštění: přehrávání se spouštělo „až bude volno“, a při kreslení procesorem volno nebylo nikdy (mpv běželo, ale nehrálo)
+
 - **0.49.11** (2026-12-05) Windows: na PC, kde GTK při kreslení přes GPU spadne hned při otevření okna (7900 XTX + Radeon v Ryzenu, ovladače dvou verzí: aplikace se jen mihla a zmizela, v záznamu nic), se to jednou vyzkouší v malém samostatném procesu a když spadne, kreslí se procesorem (cairo). Znovu se zkusí po změně ovladače grafiky nebo GTK; důvod je v záznamu
 
 - **0.49.10** (2026-12-05) Nástroj tools/refresh_facts.py: jednou projde všechny písně v historii a opraví uložené datum vydání podle 0.49.9 (tady, ve sdílené databázi i na DeskMini)

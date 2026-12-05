@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.11"
+APP_VERSION = "0.49.12"
 
 import collections
 import ctypes
@@ -129,7 +129,7 @@ def _win_renderer() -> None:
         gtk = f"{st.st_size}-{int(st.st_mtime)}"
     except OSError:
         gtk = ""
-    sig = " | ".join(sorted(drivers) + [gtk])
+    sig = " | ".join(sorted(drivers) + [gtk, os.environ.get("GDK_DEBUG", "")])  # (dcomp: tried again)
     path = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "radio-beat", "renderer.json")
     try:
         with open(path, encoding="utf-8") as f:
@@ -160,6 +160,13 @@ def _win_renderer() -> None:
         RENDER_NOTE = RENDER_NOTE or "kreslení: procesorem (cairo), GPU na tomhle PC padá"
 
 
+if WIN:
+    # GTK's OpenGL drawing on Windows needs DirectComposition, which this GTK (4.24) keeps behind a debug switch:
+    # without it every PC drew with the CPU ("OpenGL requires Direct Composition"), slowly; and on a PC with
+    # RivaTuner (RTSS) hooking GPU programs, GTK's way down to that crashed in GLib as the window first showed
+    _dbg = [x for x in os.environ.get("GDK_DEBUG", "").split(",") if x]
+    if "dcomp" not in _dbg:
+        os.environ["GDK_DEBUG"] = ",".join(_dbg + ["dcomp"])
 if WIN and not os.environ.get("GSK_RENDERER"):
     _win_renderer()
 
@@ -2674,7 +2681,7 @@ class Mpv:
             except OSError:
                 chunk = b""
             if not chunk:
-                GLib.idle_add(self.on_prop, "mpv-exit", None)
+                GLib.idle_add(self.on_prop, "mpv-exit", None, priority=GLib.PRIORITY_DEFAULT)
                 return
             buf += chunk
             while b"\n" in buf:
@@ -2684,7 +2691,7 @@ class Mpv:
                 except ValueError:
                     continue
                 if msg.get("event") == "property-change":
-                    GLib.idle_add(self.on_prop, msg["name"], msg.get("data"))
+                    GLib.idle_add(self.on_prop, msg["name"], msg.get("data"), priority=GLib.PRIORITY_DEFAULT)
 
     def play(self, url: str) -> None:
         self.cmd("loadfile", url, "replace")
@@ -20654,7 +20661,9 @@ class App(Adw.Application):
                 got, err = m, None
             except (OSError, RuntimeError) as e:
                 got, err = None, e
-            GLib.idle_add(self._mpv_up, got, err)
+            # (above idle: on a PC drawing with the CPU, frames back to back left idle callbacks waiting for good,
+            # so mpv was up but never told to play: silent from the second start on Windows)
+            GLib.idle_add(self._mpv_up, got, err, priority=GLib.PRIORITY_DEFAULT)
         threading.Thread(target=work, daemon=True).start()
 
     def _mpv_up(self, got, e) -> bool:
