@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.26"
+APP_VERSION = "0.49.27"
 
 import collections
 import ctypes
@@ -21282,13 +21282,25 @@ class App(Adw.Application):
         kwin_corner(on)
 
     def check_update(self, auto: bool = False):
+        if self.update_busy and time.monotonic() - getattr(self, "_update_since", 0) > 600 \
+                and not getattr(self, "installing", False):
+            # a check that never came back (the 0.49.24 on Windows stayed "busy" and never updated again): again
+            print("Rádio Beat: kontrola aktualizace visela přes 10 min, znovu", file=sys.stderr)
+            self.update_busy = False
         if self.update_busy or (auto and getattr(self, "start_wake", False)):
             return  # (automatic checks wait for the boot wake: the 5-minute check comes again)
         self.update_busy, self.update_text = True, "Kontroluje se…"
+        self._update_since = time.monotonic()
         self.update()
 
         def work():
-            ready, text = update_status()
+            try:
+                ready, text = update_status()
+            except Exception as e:  # (never left "busy" for good)
+                ready, text = None, f"Kontrola selhala: {e}"
+            if text != getattr(self, "_update_said", None):
+                self._update_said = text
+                print(f"Rádio Beat: aktualizace: {text.splitlines()[0]}", file=sys.stderr)
             GLib.idle_add(self._checked, bool(ready), text)
         threading.Thread(target=work, daemon=True).start()
 
@@ -21316,7 +21328,12 @@ class App(Adw.Application):
         self.update()
 
         def work():
-            err = run_update()
+            try:
+                err = run_update()
+            except Exception as e:
+                err = str(e) or type(e).__name__
+            print(f"Rádio Beat: aktualizace: {'instalace selhala: ' + err if err else 'nainstalováno, restart'}",
+                  file=sys.stderr)
             GLib.idle_add(self._updated, err)
         threading.Thread(target=work, daemon=True).start()
 
