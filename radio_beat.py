@@ -968,10 +968,54 @@ def title_spellings(song: str) -> list[str]:
     return out
 
 
+def _undated_albums_year(artist: str, recs: list) -> str:
+    """The earliest year Deezer gives the albums (by this artist, of the same name) that the song's recordings
+    are on with no date in MusicBrainz; '' when none."""
+    titles = list(dict.fromkeys(x["title"] for r in recs for x in r.get("releases", [])
+                                if not x.get("date") and x.get("title")))[:4]
+    who, best = norm(first_artist(artist)), ""
+    for title in titles:
+        # (Deezer finds nothing for "HRRR na ně…nám se líbí…": asked with the title cut at its first punctuation
+        # and with its first three words too; its own 1977 album is "HRRR Na Ně")
+        cut = re.split(r"\s*[…:(\[/–-]|\.\.\.|\s+-\s+", title)[0].strip()
+        found = {"data": []}
+        for q in dict.fromkeys(x for x in (title, cut, " ".join(cut.split()[:3])) if x):
+            try:
+                found["data"] += (_json("https://api.deezer.com/search/album?q="
+                                        + urllib.parse.quote(f"{first_artist(artist)} {q}")).get("data") or [])[:6]
+            except (OSError, ValueError):
+                continue
+        want = norm(cut or title)
+        for al in found["data"][:18]:
+            have = norm(al.get("title", ""))
+            if who not in norm((al.get("artist") or {}).get("name", "")) or not have or not \
+                    (have.startswith(want[:12]) or want.startswith(have[:12])):
+                continue
+            try:
+                year = (_json(f"https://api.deezer.com/album/{al['id']}").get("release_date") or "")[:4]
+            except (OSError, ValueError):
+                continue
+            if year.isdigit() and year >= "1950" and (not best or year < best):
+                best = year
+    return best
+
+
+def _artist_died(recs: list, a: str) -> str:
+    """The year the song's artist died (MusicBrainz: a person's life span, a band's end doesn't count), ''."""
+    ids = [c["artist"]["id"] for r in recs for c in r.get("artist-credit", [])
+           if isinstance(c, dict) and c.get("artist", {}).get("id")
+           and (a in norm(c.get("name", "")) or norm(c.get("name", "")) in a)]
+    if not ids:
+        return ""
+    got = _mb(f"/artist/{max(set(ids), key=ids.count)}?fmt=json") or {}
+    end = (got.get("life-span") or {}).get("end") or ""
+    return end[:4] if got.get("type") == "Person" and end[:4].isdigit() else ""
+
+
 def song_facts(artist: str, song: str) -> str:
     """'First released 8 November 1971 · Recorded at Olympic Studios, London', what MusicBrainz knows (may be
     ''), remembered per song."""
-    key = f"3|{norm(first_artist(artist))}|{norm(song)}"  # (3: no release country; city, state, country)
+    key = f"4|{norm(first_artist(artist))}|{norm(song)}"  # (4: undated albums' years, after the artist's death)
     try:
         with open(FACTS_CACHE) as f:
             cache = json.load(f)
@@ -1040,6 +1084,18 @@ def song_facts(artist: str, song: str) -> str:
             other = other[:7]  # placeholder for it again (Nazareth's Razamanaz "1. května 1973": May 1973)
         if other[:4] == first[:4] and len(other) > len(first) and other.startswith(first):
             first = other
+    # The song on an album MusicBrainz has no date for (Jiří Schelinger's "Jsem prý blázen jen": on HRRR na ně…
+    # of 1977, undated there, so its first dated release was a compilation of 1990): that album's year from
+    # Deezer, when it's older. And a first release after the artist's death is said to be one: the song is
+    # older (the user: under communism a dead singer's songs came out again only after 1989).
+    died = ""
+    if first:
+        older = _undated_albums_year(artist, recs)
+        if older and older < first[:4]:
+            first = older
+        died = _artist_died(recs, a)
+        if died and first[:4] <= died:
+            died = ""
     # (where the first release came out misleads: the Beatles' "in Canada", Škwor's "worldwide"; where it
     # was recorded is what counts, below)
     # Where: the original recording first: not a live one or a demo, from the first release's year, on the most
@@ -1071,8 +1127,11 @@ def song_facts(artist: str, song: str) -> str:
         if ids:
             home = (_mb(f"/artist/{max(set(ids), key=ids.count)}?fmt=json") or {}).get("country")
             where = COUNTRY_IN.get(home, "") if home not in ("XW", "XE") else ""
-    bits = ([f"Poprvé vydáno {_date(first)} ({{ago:{first[:4]}}})"] if first else []) + \
-           ([f"Nahráno {where}"] if where else [])
+    if died:  # (released only after the death: when it was recorded is what's known, at the latest)
+        bits = [f"Nahráno nejpozději {died} ({{ago:{died}}}), vydáno až po smrti, {_date(first)}"]
+    else:
+        bits = [f"Poprvé vydáno {_date(first)} ({{ago:{first[:4]}}})"] if first else []
+    bits += [f"Nahráno {where}"] if where else []
     text = " · ".join(bits)
     cache[key] = text
     try:
