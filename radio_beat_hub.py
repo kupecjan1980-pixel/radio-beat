@@ -38,6 +38,11 @@ LOG_MAX = 256 << 10  # bytes of a computer's log kept (its newest part); never s
 SHOT_MAX = 12 << 20  # bytes of a window's picture at most
 LOGS_MAX = 40  # computers' logs at most (the oldest dropped)
 LOG_ID = re.compile(r"^(?!\.)[A-Za-z0-9._-]{1,80}$")  # (no leading dot: never .. or a hidden file)
+ALIVE_FOR = 150  # s: a computer that said "on" (or asked for a picture) this recently is on
+FASTER = 1.5  # times faster: then the work is that computer's (a slower one leaves it, or stops and hands it over)
+TAKEOVER = 20  # s: a faster computer takes over what a slower one began only this soon after it began; later the
+# slower one finishes it (the user: let it finish, the fastest gets the next one)
+DEFER = 40  # s: a picture on the screen waits this long for a faster computer playing to ask for it, then anyone's
 CLAIM_TTL = 240  # s: a picture being made is that computer's this long (it may have gone: then anyone's again)
 CLAIMS_MAX = 5000
 TR_HOURS = (8, 17)  # Claude translates right away only 8:00-17:00 (the user); the rest: the morning batch
@@ -77,7 +82,9 @@ class Hub:
         os.makedirs(self.dir, exist_ok=True)
         self.max_bytes = max_bytes
         self.lock = threading.Lock()
-        self.claims: dict[str, tuple[str, float]] = {}  # picture being made -> (who, until); in memory, short-lived
+        self.claims: dict[str, tuple] = {}  # picture being made -> (who, until, its speed); in memory, short-lived
+        self.alive: dict[str, dict] = {}  # computer -> {speed, playing, able, free, at}: who's on and how fast
+        self.deferred: dict[str, float] = {}  # picture left to a faster computer -> until when it waits for it
         self.claims_lock = threading.Lock()
         self.db = sqlite3.connect(os.path.join(data, "hub.db"), check_same_thread=False)
         self.db.executescript("""
@@ -145,21 +152,73 @@ class Hub:
         os.replace(path + ".part", path)
         return 204
 
-    def claim(self, name: str, by: str) -> dict:
+    def _seen(self, by: str, info: dict, now: float) -> dict:
+        a = self.alive.setdefault(by, {"speed": 0.0, "playing": False, "able": False, "free": False})
+        for k in ("speed", "playing", "able", "free"):
+            if k in info:
+                a[k] = float(info[k]) if k == "speed" else bool(info[k])
+        a["at"] = now
+        if len(self.alive) > 200:
+            self.alive = {k: v for k, v in self.alive.items() if now - v["at"] < ALIVE_FOR}
+        return a
+
+    def _faster(self, by: str, kind: str, now: float) -> str:
+        """The fastest computer on that's FASTER times faster than `by` and can take this kind of picture now:
+        one playing for the picture on the screen, one with nothing else to do for an old one; "": none."""
+        mine = self.alive.get(by, {}).get("speed", 0.0)
+        best, top = "", 0.0
+        for who, a in self.alive.items():
+            if who == by or now - a.get("at", 0) > ALIVE_FOR or not a.get("able"):
+                continue
+            if a["speed"] > max(mine * FASTER, top) and (a.get("free") if kind == "bg" else a.get("playing")):
+                best, top = who, a["speed"]
+        return best
+
+    def alive_ping(self, by: str, info: dict) -> dict:
+        now = time.monotonic()
+        with self.claims_lock:
+            self._seen(by, info, now)
+            return {"faster": self._faster(by, "bg", now),
+                    "on": sum(1 for a in self.alive.values() if now - a["at"] < ALIVE_FOR)}
+
+    def claim(self, name: str, by: str, info: dict | None = None) -> dict:
         """A computer about to make a picture asks first, so no two make the same one. state: "have" (it's here:
-        fetch it), "busy" (another is making it; left: for how many seconds at most), "yours" (go ahead)."""
+        fetch it), "busy" (another is making it, or it's left to a faster computer on; left: for how many seconds
+        at most), "yours" (go ahead). The work goes to the fastest computer on: a slower one is told "busy" (an
+        old picture: while the faster one has nothing else to do; one on the screen: for DEFER s, till the faster
+        one asks for it too); a faster one asking for what a slower one began less than TAKEOVER s ago gets it,
+        and the slower one, asking again while it works, hears "busy" and stops (later on it finishes it). The one making it asks again every few seconds."""
         if os.path.exists(os.path.join(self.dir, name)):
             return {"state": "have"}
         now = time.monotonic()
+        info = info or {}
+        kind = str(info.get("kind", ""))
         with self.claims_lock:
-            who, until = self.claims.get(name, ("", 0.0))
+            me = self._seen(by, info, now) if info else self.alive.get(by, {"speed": 0.0})
+            speed = me.get("speed", 0.0)
+            who, until, theirs, began = self.claims.get(name) or ("", 0.0, 0.0, 0.0)
             if until > now and who != by:
+                if speed > theirs * FASTER and info.get("able", True) and now - began < TAKEOVER:
+                    self.claims[name] = (by, now + CLAIM_TTL, speed, now)  # (taken over from the slower one)
+                    return {"state": "yours"}
                 return {"state": "busy", "left": round(until - now)}
-            if len(self.claims) >= CLAIMS_MAX:
+            if until > now:  # (its own, asked again while making it)
+                self.claims[name] = (by, now + CLAIM_TTL, speed, began)
+                return {"state": "yours"}
+            faster = self._faster(by, kind, now)
+            if faster:
+                if kind == "bg":
+                    return {"state": "busy", "left": CLAIM_TTL, "faster": faster}
+                wait = self.deferred.setdefault(name, now + DEFER)
+                if now < wait:
+                    return {"state": "busy", "left": round(wait - now) + 1, "faster": faster}
+            if len(self.claims) >= CLAIMS_MAX or len(self.deferred) >= CLAIMS_MAX:
                 self.claims = {k: v for k, v in self.claims.items() if v[1] > now}
+                self.deferred = {k: v for k, v in self.deferred.items() if v > now - DEFER}
                 if len(self.claims) >= CLAIMS_MAX:  # (flooded: nobody is told to wait)
                     return {"state": "yours"}
-            self.claims[name] = (by, now + CLAIM_TTL)
+            self.claims[name] = (by, now + CLAIM_TTL, speed, now)
+            self.deferred.pop(name, None)
         return {"state": "yours"}
 
     def put_file(self, name: str, data: bytes) -> int:
@@ -511,6 +570,16 @@ def serve(hub: Hub, port: int) -> None:
                 got = (hub.put_plays(rows) if p.endswith("plays") else hub.put_titles(rows) if p.endswith("titles")
                        else hub.put_namesakes(rows) if p.endswith("namesakes") else hub.put_songinfo(rows))
                 return self._json({"new": got})
+            if p == "/radio-beat/v1/alive":
+                body = self._body(512)
+                if body is None:
+                    return
+                try:
+                    info = json.loads(body)
+                    by = str(info.get("by", ""))[:80]
+                except (ValueError, AttributeError):
+                    return self._send(400, b"")
+                return self._json(hub.alive_ping(by, info))
             name = p.rsplit("/", 1)[-1]
             if p.startswith("/radio-beat/v1/shot/") and LOG_ID.match(name):
                 body = self._body(SHOT_MAX)
@@ -527,10 +596,11 @@ def serve(hub: Hub, port: int) -> None:
                 if body is None:
                     return
                 try:
-                    by = str(json.loads(body).get("by", ""))[:80]
+                    info = json.loads(body)
+                    by = str(info.get("by", ""))[:80]
                 except (ValueError, AttributeError):
                     return self._send(400, b"")
-                return self._json(hub.claim(name, by))
+                return self._json(hub.claim(name, by, info))
             if not (p.startswith("/radio-beat/v1/file/") and NAME.match(name)):
                 return self._send(400, b"")
             body = self._body(FILE_MAX)

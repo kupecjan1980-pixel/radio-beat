@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.24"
+APP_VERSION = "0.49.25"
 
 import collections
 import ctypes
@@ -3952,6 +3952,79 @@ SIMD = _simd()
 DENOISE_THREADS = 2
 
 
+_CPU_LAST: list = []  # Windows: the last (idle, kernel, user) system times, for the CPU's load between two asks
+
+
+def _cpu_busy() -> float:
+    """How many of the CPU's threads are busy, about (Linux: the 1-minute load average; Windows has none: the
+    share of time not idle since the last ask, times the threads)."""
+    if not WIN:
+        return os.getloadavg()[0]
+    ft = [ctypes.c_uint64() for _ in range(3)]
+    if not ctypes.windll.kernel32.GetSystemTimes(*(ctypes.byref(x) for x in ft)):
+        return 0.0
+    now = [x.value for x in ft]  # idle, kernel (idle included), user
+    was = _CPU_LAST[:] or None
+    _CPU_LAST[:] = now
+    if was is None:
+        time.sleep(1.0)
+        return _cpu_busy()
+    idle, total = now[0] - was[0], (now[1] - was[1]) + (now[2] - was[2])
+    return (os.cpu_count() or 4) * (1 - idle / total) if total > 0 else 0.0
+
+
+_WIN_OWN_GPU = {"dwm.exe", "realesrgan-ncnn-vulkan.exe", "ffmpeg.exe"}  # the desktop and this app's own helpers
+
+
+def _win_gpu_others(seconds: float = 1.5) -> float | None:
+    """Windows: % of the GPU's 3D engine used by other programs (a game), from the performance counters per
+    process; this app, its helpers and the desktop (dwm) don't count. None: the counters don't answer."""
+    from ctypes import wintypes
+    pdh, k32 = ctypes.windll.pdh, ctypes.windll.kernel32
+
+    class FMT(ctypes.Structure):
+        _fields_ = [("status", wintypes.DWORD), ("pad", wintypes.DWORD), ("value", ctypes.c_double)]
+
+    class ITEM(ctypes.Structure):
+        _fields_ = [("name", wintypes.LPWSTR), ("fmt", FMT)]
+
+    def exe(pid):
+        h = k32.OpenProcess(0x1000, False, pid)  # (PROCESS_QUERY_LIMITED_INFORMATION)
+        name = ""
+        if h:
+            buf, n = ctypes.create_unicode_buffer(520), wintypes.DWORD(520)
+            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                name = os.path.basename(buf.value).lower()
+            k32.CloseHandle(h)
+        return name
+    q, c = ctypes.c_void_p(), ctypes.c_void_p()
+    if pdh.PdhOpenQueryW(None, 0, ctypes.byref(q)):
+        return None
+    try:
+        if pdh.PdhAddEnglishCounterW(q, r"\GPU Engine(*engtype_3D)\Utilization Percentage", 0, ctypes.byref(c)):
+            return None
+        pdh.PdhCollectQueryData(q)
+        time.sleep(seconds)
+        pdh.PdhCollectQueryData(q)
+        size, count = wintypes.DWORD(0), wintypes.DWORD(0)
+        pdh.PdhGetFormattedCounterArrayW(c, 0x200, ctypes.byref(size), ctypes.byref(count), None)  # (PDH_FMT_DOUBLE)
+        buf = (ctypes.c_byte * size.value)()
+        if pdh.PdhGetFormattedCounterArrayW(c, 0x200, ctypes.byref(size), ctypes.byref(count), buf):
+            return None
+        items = ctypes.cast(buf, ctypes.POINTER(ITEM))
+        per = {}
+        for i in range(count.value):
+            m = re.match(r"pid_(\d+)_", items[i].name or "")
+            if m:
+                per[int(m[1])] = per.get(int(m[1]), 0.0) + items[i].fmt.value
+        me = os.getpid()
+        return sum(v for pid, v in per.items() if pid != me and v > 0.5 and exe(pid) not in _WIN_OWN_GPU)
+    except (OSError, ValueError):
+        return None
+    finally:
+        pdh.PdhCloseQuery(q)
+
+
 def _children_cpu() -> float:
     """Seconds of CPU the processes this one started have used (ended ones too)."""
     if not WIN:
@@ -4912,7 +4985,33 @@ class Enhancer:
     def _current(self, kind: str, job: tuple) -> bool:
         return self.jobs.get(kind) is job and not self._must_yield(kind)
 
-    def _enhance(self, kind: str, job: tuple) -> None:
+    HANDOFF_EVERY = 4  # s: while making a picture, the hub is asked this often whether a faster computer took it
+
+    def _handoff_watch(self, kind: str, cached: str) -> list:
+        """While this computer makes a picture: when a faster one on the network asks for it too (this one began
+        first, the network was quicker here), the hub gives it to that one; this one then stops (its programs
+        ended) and fetches the result. Returns [taken over?]; the job puts "done" after it to end the watch."""
+        handed, name = [False], os.path.basename(cached)
+
+        def watch():
+            while len(handed) == 1:
+                time.sleep(self.HANDOFF_EVERY)
+                if len(handed) > 1:
+                    return
+                state, _ = self.claim(name, kind)
+                if state == "have" and os.path.exists(cached):
+                    return  # (made here and handed to the hub already)
+                if state in ("busy", "have") and len(handed) == 1:
+                    handed[0] = True
+                    print(f"enhancer: {name} převzal rychlejší počítač, tady se končí", file=sys.stderr)
+                    with self.plock:
+                        self._signal("cont")
+                        self._signal("kill")
+                    return
+        threading.Thread(target=watch, daemon=True).start()
+        return handed
+
+    def _enhance(self, kind: str, job: tuple, _again: bool = False) -> None:
         key, data, (w0, h0), size, done, screen = job
         # a small picture while a panel is open: the quick AI pass and sharpening only, not cached (the full
         # enhancing follows in the background once the panels are closed)
@@ -4994,11 +5093,21 @@ class Enhancer:
             with open(src, "wb") as f:
                 f.write(data)
             show = lambda more: self._picture(head + "".join(f", {x}" for x in steps) + more)
-            live = lambda: self._current(kind, job)
-            if same:
-                self._same_size(src, (w0, h0), work, steps, show, live, emit, cached)
-            else:
-                self._bigger(src, (w0, h0), size, work, steps, show, live, emit, cached)
+            handed = self._handoff_watch(kind, cached) if cached and self.claim else [False]
+            live = lambda: self._current(kind, job) and not handed[0]
+            try:
+                if same:
+                    self._same_size(src, (w0, h0), work, steps, show, live, emit, cached)
+                else:
+                    self._bigger(src, (w0, h0), size, work, steps, show, live, emit, cached)
+            finally:
+                done_here = handed[0]
+                handed[1:] = ["done"]
+            if done_here and kind != "bg" and self._current(kind, job) and not _again:
+                # a faster computer took it over: its picture is waited for (or made here after all)
+                self._picture(f"{what}: dělá ho rychlejší počítač, čeká se na něj…")
+                shutil.rmtree(work, ignore_errors=True)
+                return self._enhance(kind, job, _again=True)
         finally:
             for watch in self.watches:
                 watch.run = False
@@ -5168,7 +5277,36 @@ class Enhancer:
         except OSError:
             return False if self.ffmpeg else None
 
-    CLAIM_WAIT = 45  # s: the picture on the screen waits this long at most for another computer making it
+    CLAIM_WAIT = 45  # s: the picture on the screen waits this long for another computer making it, then asks again
+    CLAIM_MOST = 300  # s: and this long at most in all
+    SPEED_FILE = os.path.join(DATA_DIR, "enhance-speed")  # megapixels a second of the full AI pass, measured here
+
+    def speed(self) -> float:
+        """How fast this computer enhances: megapixels of the full AI pass's result a second, as measured here
+        (a guess from the GPU until then); the hub hands the work to the fastest computer that's on."""
+        if getattr(self, "_speed", None) is None:
+            try:
+                with open(self.SPEED_FILE) as f:
+                    self._speed = float(f.read())
+            except (OSError, ValueError):
+                self._speed = 0.0
+        if self._speed > 0:
+            return self._speed
+        if self.ai is not True or self.soft or not self.gpu:
+            return 0.01  # (no AI on a GPU: the slowest)
+        return 0.6 if DISCRETE_GPU.search(self.gpu) else 0.1
+
+    def _speed_seen(self, size: tuple, secs: float) -> None:
+        if secs <= 0.5:
+            return
+        mp = size[0] * size[1] / 1e6 / secs
+        old = getattr(self, "_speed", 0.0) or 0.0
+        self._speed = mp if old <= 0 else old * 0.7 + mp * 0.3
+        try:
+            with open(self.SPEED_FILE, "w") as f:
+                f.write(f"{self._speed:.4f}")
+        except OSError:
+            pass
 
     def _claim(self, kind: str, job: tuple, name: str, cached: str) -> str | None:
         """Asks the hub whether another computer is making this picture (all of them play the same stream, so
@@ -5176,7 +5314,7 @@ class Enhancer:
         after all; a background one is left for later. Returns who it was fetched from. No answer from the hub:
         made here, as without one."""
         self.bg_taken = False
-        state, left = self.claim(name)
+        state, left = self.claim(name, kind)
         if state == "have":
             return self.fetch(name)
         if state != "busy":
@@ -5184,13 +5322,24 @@ class Enhancer:
         if kind == "bg":
             self.bg_taken = True
             return None
-        until = time.monotonic() + min(left or self.CLAIM_WAIT, self.CLAIM_WAIT)
-        self._picture(f"{self._what(kind)}: vylepšuje ho jiný počítač, čeká se na něj…")
-        while time.monotonic() < until and self._current(kind, job):
-            time.sleep(3)
-            who = self.fetch(name)
-            if who or os.path.exists(cached):
-                return who
+        # waited for while the other computer has it (the hub is asked again when the wait's up: still busy, a
+        # while longer; free again, made here), CLAIM_MOST s at most in all
+        most = time.monotonic() + self.CLAIM_MOST
+        while self._current(kind, job):
+            until = time.monotonic() + min(left or self.CLAIM_WAIT, self.CLAIM_WAIT)
+            self._picture(f"{self._what(kind)}: vylepšuje ho jiný počítač, čeká se na něj…")
+            while time.monotonic() < until and self._current(kind, job):
+                time.sleep(3)
+                who = self.fetch(name)
+                if who or os.path.exists(cached):
+                    return who
+            if time.monotonic() >= most:
+                return None
+            state, left = self.claim(name, kind)
+            if state == "have":
+                return self.fetch(name)
+            if state != "busy":
+                return None
         return None
 
     @staticmethod
@@ -5238,6 +5387,8 @@ class Enhancer:
     @classmethod
     def _gpu_others(cls, me: int | None = None, seconds: float = 3.0) -> float | None:
         """% of the GPU used by programs other than this app and the desktop; None: the driver doesn't say."""
+        if WIN:
+            return _win_gpu_others(min(seconds, 1.5))
         me = os.getpid() if me is None else me
         a = cls._drm_clients()
         if not any(c[0] == me for c in a.values()):  # this app draws on it: not listed, so no counting here
@@ -5299,6 +5450,13 @@ class Enhancer:
     @staticmethod
     def on_battery() -> bool:
         """A battery here and no charger in (a handheld, a laptop)."""
+        if WIN:
+            class SPS(ctypes.Structure):
+                _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("pct", ctypes.c_ubyte),
+                            ("saver", ctypes.c_ubyte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+            st = SPS()
+            return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st))) and st.ac == 0 \
+                and st.flag not in (128, 255)  # (on battery, and a battery there at all)
         kinds = {}
         for d in glob.glob("/sys/class/power_supply/*"):
             try:
@@ -5324,14 +5482,14 @@ class Enhancer:
         if self.on_battery():
             return "běží se na baterii"
         cores = os.cpu_count() or 4
-        if os.getloadavg()[0] > cores * 0.5:
+        if _cpu_busy() > cores * 0.5:
             return "procesor má práci"
         others = self._gpu_others()
         if others is not None:
             return f"jiné programy používají GPU ({others:.0f} %)" if others > self.BG_OTHERS_BUSY else None
         load = self._gpu_load()
         if load is None:  # no sensor: not without knowing the GPU's free, unless the whole computer's quiet
-            return None if os.getloadavg()[0] < cores * 0.15 else "procesor má práci"
+            return None if _cpu_busy() < cores * 0.15 else "procesor má práci"
         return f"GPU má práci ({load:.0f} %)" if load > self.BG_GPU_BUSY else None
 
     def _bigger(self, src, src_size, size, work, steps, show, live, emit, cached) -> None:
@@ -5364,6 +5522,8 @@ class Enhancer:
                 return
             if full:
                 label = f"AI {full} ({self.model}) {_secs(time.monotonic() - t)} na {self._where(watch)}"
+                if self.model == ESR_MODEL and not self.shrink > 1:
+                    self._speed_seen(size, time.monotonic() - t)
             elif out:
                 shutil.copyfile(quick, up)
                 label = "(plný AI průchod selhal, zůstal ten rychlý)"
@@ -6063,7 +6223,24 @@ class CacheShare:
                   f"Aby šli dovnitř i ostatní: {how}")
 
     # finding the others, and swapping pictures with them
+    ALIVE_EVERY = 60  # s: "on, this fast" to the hub (who's the fastest computer on is known from that)
+
+    def _alive_loop(self) -> None:
+        while True:
+            if self.on:
+                try:
+                    base = self._hub_base()
+                    if base:
+                        e = self.enh
+                        free = e.bg_why_not() is None if e.ai is True and not e.soft else False
+                        reply = json.loads(self._hub(base, "/radio-beat/v1/alive", self._me(free=free), timeout=10))
+                        self.faster = reply.get("faster") or ""
+                except (OSError, ValueError, AttributeError):
+                    pass
+            time.sleep(self.ALIVE_EVERY)
+
     def _loop(self) -> None:
+        threading.Thread(target=self._alive_loop, daemon=True).start()
         time.sleep(30)  # the cache counted first (its room)
         while True:
             if self.on:
@@ -6205,17 +6382,30 @@ class CacheShare:
             pass
         return None
 
-    def claim(self, name: str) -> tuple[str | None, float]:
+    faster = ""  # the faster computer on the network the hub named last ("": this one is the fastest on)
+    playing = staticmethod(lambda: True)  # (App: whether the radio plays here: then this computer gets the
+    # pictures on the screen to make)
+
+    def _me(self, **more) -> bytes:
+        """Who this computer is for the hub: its name, how fast it enhances, whether it plays and could make
+        old pictures now (the hub gives the work to the fastest one that's on)."""
+        e = self.enh
+        return json.dumps({"by": self.id, "speed": round(e.speed(), 4), "playing": bool(self.playing()),
+                           "able": e.ai is True and not e.soft, **more}).encode()
+
+    def claim(self, name: str, kind: str = "") -> tuple[str | None, float]:
         """May this computer make the picture? ("yours" / "busy" / "have", seconds left when busy); None: the hub
-        doesn't answer (or is older and doesn't know this): made here, as ever."""
+        doesn't answer (or is older and doesn't know this): made here, as ever. "busy" also when a faster
+        computer is on: it's left to that one."""
         if not self.on:
             return None, 0
         try:
             base = self._hub_base()
             if not base:
                 return None, 0
-            reply = json.loads(self._hub(base, f"/radio-beat/v1/claim/{name}", json.dumps({"by": self.id}).encode(),
-                                         timeout=3))
+            reply = json.loads(self._hub(base, f"/radio-beat/v1/claim/{name}", self._me(kind=kind), timeout=3))
+            if reply.get("faster"):
+                self.faster = reply["faster"]
             return reply.get("state"), float(reply.get("left") or 0)
         except (OSError, ValueError, AttributeError):
             return None, 0
@@ -12982,12 +13172,30 @@ def weather_spot(key: str) -> tuple:
 def weather_now(lat: float, lon: float) -> dict:
     url = ("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&timezone=auto&forecast_days=1"
            "&current=temperature_2m,relative_humidity_2m,weather_code,is_day"
-           "&daily=temperature_2m_max,temperature_2m_min" % (lat, lon))
+           "&daily=temperature_2m_max,temperature_2m_min&hourly=temperature_2m&forecast_hours=24" % (lat, lon))
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=10) as r:
         d = json.loads(r.read().decode())
     c, day = d["current"], d["daily"]
+    hours = [t for t in (d.get("hourly") or {}).get("temperature_2m") or [] if t is not None]
     return {"temp": c["temperature_2m"], "hum": c["relative_humidity_2m"], "code": int(c["weather_code"]),
-            "day": bool(c.get("is_day", 1)), "min": day["temperature_2m_min"][0], "max": day["temperature_2m_max"][0]}
+            "day": bool(c.get("is_day", 1)), "min": day["temperature_2m_min"][0], "max": day["temperature_2m_max"][0],
+            "turn": temp_turn(c["temperature_2m"], hours)}
+
+
+def temp_turn(now: float, hours: list) -> float | None:
+    """Where the temperature is heading: from now along the next hours, the highest it rises to before it
+    falls again (or the lowest it falls to before it rises); None when it stays within half a degree."""
+    way, peak = 0, now
+    for t in hours:
+        if not way:
+            if abs(t - now) >= 0.5:
+                way, peak = (1 if t > now else -1), t
+            continue
+        if (t - peak) * way > 0:
+            peak = t
+        elif (peak - t) * way >= 0.5:  # (turned back by half a degree: the turn was the peak)
+            break
+    return peak if way else None
 
 
 def _temp_color(t: float) -> str:
@@ -13001,18 +13209,20 @@ def _temp_color(t: float) -> str:
 
 def weather_lines(w: dict, place: str, lat: float, lon: float) -> dict:
     """What the weather view shows, pictures and numbers only: the sky (an emoji, or the moon drawn as it is
-    there now on a clear night, a cloud over it when partly cloudy), the temperature, the day's lowest and highest
-    (arrows), the humidity (a drop of glass, then the %)."""
+    there now on a clear night, a cloud over it when partly cloudy), the temperature and where it's heading, the
+    humidity (a drop of glass, then the %)."""
     kind = WMO.get(w["code"], ("cloudy", ""))[0]
     moon = moon_sky(lat, lon)
     big = {"kind": kind, "night": not w["day"], "moon": None, "cloud": False}
     if not w["day"] and w["code"] in (0, 1, 2):  # a clear night: the moon as it is, a cloud over it when partly
         big = {"kind": None, "night": True, "moon": moon, "cloud": w["code"] == 2}
-    t, lo, hi = round(w["temp"]), round(w["min"]), round(w["max"])
-    # now, then the day's lowest → highest °C (the user: one arrow right on both systems, not ↓ and ↑)
-    temps = (f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>  "
-             f"<span foreground='{_temp_color(w['min'])}'>{lo}</span>→"
-             f"<span foreground='{_temp_color(w['max'])}'>{hi}</span> °C")
+    t, turn = round(w["temp"]), w.get("turn")
+    # now → where it's heading (the user: −1→5 when it'll rise, 5→−1 when it'll fall; one arrow right on both
+    # systems, not ↓ and ↑); only now when it stays as it is
+    temps = f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>"
+    if turn is not None and round(turn) != t:  # (the arrow from another font: bigger)
+        temps += f"<span size='170%'>→</span><span foreground='{_temp_color(turn)}'>{round(turn)}</span>"
+    temps += " °C"
     return {"sky": big, "temps": temps, "hum": f"<span foreground='#9fe2ff'>{round(w['hum'])} %</span>",
             "moon": moon, "place": place}
 
@@ -20566,6 +20776,7 @@ class App(Adw.Application):
         self.enhancer.fix_level = self.settings.get("ai_fix", "strong")
         self.share = CacheShare(self.enhancer, self._share_changed, self.db)
         self.enhancer.history = self.db  # (the pace of new covers, for the cache's years)
+        self.share.playing = lambda: not self.paused
         self.share.screenshot = self.window_shot
         global TMDB_KEY
         TMDB_KEY = self.settings.get("tmdb_key", "") or tmdb_key_from_file()

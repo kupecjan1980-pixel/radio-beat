@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.25** (2026-12-05) Počasí vlevo nahoře: teplota teď → kam míří podle hodinové předpovědi (−1→5 °C, když bude stoupat, 5→−1 °C, když bude klesat; jen teď, když se nemění). Vylepšování obrázků vždy na nejrychlejším počítači v síti: každý měří, jak rychle vylepšuje, a hlásí se hubu; pomalejší nechá obrázek rychlejšímu, který je zapnutý a hraje (staré obrázky tomu, kdo nemá jinou práci), a výsledek si stáhne. Když pomalejší začal dřív (síť), do 20 s přestane a předá ho; později už ho dokončí a rychlejší dostane další. Windows: vylepšování starých obrázků na pozadí nešlo vůbec (chyběl os.getloadavg) – teď vytížení procesoru z Windows, vytížení GPU jinými programy (hry) z čítačů výkonu a baterie notebooku
+
 - **0.49.24** (2026-12-05) Počasí vlevo nahoře: teď a pak dnešní nejnižší → nejvyšší teplota s °C (−1  −3→0 °C) místo šipek dolů a nahoru, stejně ve Windows i v Linuxu. Windows: příkazy přes rouru aplikace (okno dne, o skladbě, celá obrazovka) pro kontrolu okének na dálku
 
 - **0.49.23** (2026-12-05) Windows: šipky ↓ ↑ → (počasí, vylepšené obrázky, panel ⓘ) už nejsou čtverečky s kódem – písma Oswald a Anton šipky nemají a Windows si je jinde nedohledají, teď je vezmou z Segoe UI Symbol. Dvojklik kamkoli přes celou obrazovku ve Windows zmenší okno, stejně jako tlačítko ×. Mezipaměť obrázků na novém počítači ukazuje i na kolik let místo vystačí (podle toho, kolik nových skladeb rádio denně zahraje). Ve Windows místo „chybí pactl“ vysvětlení, že to jde jen v Linuxu. Okno o skladbě se při otevření vyfotí na hub (každá stránka, nejvýš 6 na skladbu), obrázek okna teď ukáže i otevřená okénka. Text o skladbě, kapele a albu: nepovedený překlad (vyčerpaný denní limit překladače) se už neukáže ani neuloží jako „…“, zkusí se znovu
