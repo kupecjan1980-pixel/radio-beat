@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.48.1"
+APP_VERSION = "0.48.2"
 
 import collections
 import ctypes
@@ -14416,12 +14416,13 @@ def moon_place_seconds(it: dict) -> float:
 
 # The user's father, a retired doctor, owns a plot on the Moon (a lunar land certificate): shown first, in red,
 # with a strawberry in a doctor's coat and a stethoscope.
-MOON_DAD = {"name": "Pozemek pana doktora", "other": "", "style": "dad", "facts": "",
+MOON_DAD = {"name": "Pozemek MUDr. Jana Jahody", "other": "John Strawberry", "style": "dad", "facts": "",
             "head": "Náš pozemek na Měsíci", "lat": -22.0, "lon": -32.0,
-            "text": "Tady na Měsíci vlastní pan doktor, lékař v důchodu, svůj pozemek: Area Juliet 5, Quadrant "
-                    "Charlie, 017 čtverců na jih a 022 čtverců na východ, přibližně 20–\u206024° jižní šířky a 30–\u206034° "
-                    "západní délky, velký 1 akr (asi 4 047 m², skoro půl hektaru). Leží mezi Mořem oblaků a Mořem vláhy, na východním břehu Moře vláhy, kousek "
-                    "od kráterů Bullialdus a Gassendi."}
+            "text": "Patří panu doktorovi, lékaři v důchodu: Area Juliet 5, Quadrant Charlie, 017 čtverců na jih a "
+                    "022 čtverců na východ, přibližně 20–\u206024° jižní šířky a 30–\u206034° západní délky, velký "
+                    "1\u00a0akr (asi 4\u00a0047\u00a0m²). Listinu vydalo Lunar Embassy Česko-Slovensko (Lunární velvyslanectví "
+                    "funguje od roku 1980); Měsíc je jedním z 54 „Suverénních světů naděje“ (The Sovereign Worlds "
+                    "of Hope). Leží mezi Mořem oblaků a Mořem vláhy, kousek od kráterů Bullialdus a Gassendi."}
 
 
 def moon_map_photo(cr, which: str, w: float, h: float) -> None:

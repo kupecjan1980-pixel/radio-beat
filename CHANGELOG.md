@@ -4,6 +4,8 @@
 
 ## 0.48 — Měsíc pro gauč
 
+- **0.48.2** (2026-12-05) Pozemek na Měsíci se jménem: MUDr. Jan Jahoda (John Strawberry); v popisu listina od Lunar Embassy Česko-Slovensko (od roku 1980) a 54 „Suverénních světů naděje“
+
 - **0.48.1** (2026-12-05) Přehlídka Měsíce pomaleji: každé místo 10–15 s podle délky popisu (aby se to dalo v klidu přečíst). Jako první vždy pozemek pana doktora (Area Juliet 5, Quadrant Charlie, 017 čtverců na jih a 022 na východ, asi 20–24° j. š. a 30–34° z. d., 1 akr) – červeně, s jahodou v bílém plášti se stetoskopem
 
 - **0.48.0** (2026-12-05) Mapy Měsíce jako přehlídka, čitelná i z gauče: nejdřív 5 s Měsíc bez popisků, pak 5 s se všemi názvy jako dosud, pak každé místo samo 5 s – kroužek kolem něj, šipka a vedle Měsíce velký název, jiná jména, velikost a popis – postupně všechna moře, krátery, hory, přistání i odvrácená strana. Přechody 1 s prolnutím; stránka mapy zůstane, dokud přehlídka neskončí, a příště pokračuje od dalšího místa
