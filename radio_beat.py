@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.7"
+APP_VERSION = "0.49.8"
 
 import collections
 import ctypes
@@ -14567,13 +14567,13 @@ MOON_SHOW_BARE = 3.0  # the Moon alone before a map's places
 MOON_SHOW_PLACE = (10.0, 15.0)  # a place on its own: 10-15 s by how long its story is (the user: time to read)
 
 
-# The plot's certificates (the user's phone photos as they are), shown
+# The plot's certificates (the user's phone photos as they are; of the birth date only the year, ročník 1953), shown
 # right after the plot, each with what it is.
 MOON_CERTS = (
     ("deed.jpg", "Lunar Deed – listina o\u00a0vlastnictví",
      "Listina na 1 akr měsíční půdy: Area Juliet-5 / Quadrant Charlie, LOT # 374/0934, 017 čtverců na jih a 022 "
      "čtverců na východ od severozápadního rohu měsíční mapy, přibližně 20–\u206024° jižní šířky a 30–\u206034° "
-     "západní délky, na jméno MUDr. Jan Jahoda. Vydal ji 29. listopadu 2007 Dr. Dennis M. Hope, „The Head "
+     "západní délky, na jméno MUDr. Jan Jahoda (ročník 1953). Vydal ji 29. listopadu 2007 Dr. Dennis M. Hope, „The Head "
      "Cheese“ (Hlava sýra), s razítkem Lunární ambasády Česko-Slovensko."),
     ("codes.jpg", "Lunar Codes – měsíční zákoník",
      "Lunar Codes, Covenants and Restrictions: práva a povinnosti majitelů měsíčních pozemků. Podepsal Dr. "

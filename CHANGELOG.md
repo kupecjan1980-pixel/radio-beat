@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.8** (2026-12-05) Listina k pozemku: z data narození jen ročník 1953 (den a měsíc zakryté), v popisu „ročník 1953“
+
 - **0.49.7** (2026-12-05) Okno o Měsíci začíná pokaždé od začátku (i mapy od prvního místa); ostatní okna dál pokračují, kde skončila
 
 - **0.49.6** (2026-12-05) Listiny ostré (kreslené v plném rozlišení obrazovky, dřív roztažené); místa Měsíce jedno po druhém začínají holou fotkou Měsíce, do které se první místo prolne (žádné bliknutí se všemi názvy), na přivrácené i odvrácené straně; „viditelná / přivrácená strana“ v popisech
