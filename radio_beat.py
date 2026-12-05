@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.6"
+APP_VERSION = "0.49.7"
 
 import collections
 import ctypes
@@ -15062,7 +15062,7 @@ class MoonMap(Gtk.Widget):
         return self.began is not None and time.monotonic() - self.began >= self.anim_seconds() - 0.5
 
     def begin(self) -> None:
-        self.first = MoonMap._resume.get(self.which, 0) % max(1, len(self.spots))
+        self.first = 0  # (from its first place every time: the box itself starts from the top, Pager.from_top)
         self.began = time.monotonic()
         self._seq = self._order()
         self._t = self._times()
@@ -16047,6 +16047,7 @@ class Pager:
         self.pop, self.scroll = pop, scroll
         Pager.ALL.append(self)
         self.key = None  # what the contents are: the same ones go on, others start at the top
+        self.from_top = False  # always from the top (the Moon box: the user wants it whole from the start)
         self.next = 0.0  # where the next showing starts
         self.hold_till = 0.0  # the wheel moved it: left alone till then
         self._tick = None
@@ -16057,7 +16058,7 @@ class Pager:
         """Shown: it goes on from the page after the last one read, however it opens (by itself, the mouse, a
         click; the user: not the first page over and over); from the top when the contents changed or after the
         last page. (`top` is no longer used.)"""
-        if key != self.key:
+        if key != self.key or self.from_top:
             self.key, self.next = key, 0.0
         self._at = self._since = self._slide = None
         self.hold_till = 0.0
@@ -16967,6 +16968,7 @@ class Window(Adw.ApplicationWindow):
         self.sky_pop.set_parent(self.clock)
         self.sky_pop.set_can_target(False)
         self.sky_pager = Pager(self.sky_pop, self.sky_scroll)
+        self.sky_pager.from_top = True  # (the user, 2026-12-05: this box from its start every time; the others go on)
         self._sky_on = False  # the mouse is on the Moon
         self.sky_pop.connect("closed", lambda *_: setattr(self, "_sky_on", False))  # (put away by something
         # else, a menu opening: the mouse moving on the Moon again brings it back)
