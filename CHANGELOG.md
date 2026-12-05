@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.31** (2026-12-05) Okno dne: fotky ke svátkům – Chanuka (zapálená chanukija, 9 fotek), Advent (stromky se soby, adventní věnce, 15 fotek), Mikuláš (Mikuláš s andělem a čertem, 10 fotek); každý den jiná, stejná na všech počítačích, vylepšené AI jako ostatní fotky v okénkách, rostou a zmenšují se s textem. Počasí vlevo nahoře: teplota teď přímo na obrázku oblohy (mrak, slunce, Měsíc), vedle nejnižší a nejvyšší za 24 h v pořadí, jak přijdou, s úzkým > („0>−2 °C“ – ochladí se). Windows: rozpoznávání skladeb (shazamio) se nainstaluje přes uv do vlastního Pythonu 3.12 (Python aplikace nemá pip ani sestavení shazamio) – zatím nevyzkoušené. Akce „shot“ (snímek okna i s okénky na hub)
+
 - **0.49.30** (2026-12-05) Windows: konec blikání textu. 0.49.29 posouvalo okénka za GTK a GTK je hned vracelo – obě strany je přesouvaly pořád dokola (okénko o skladbě se překreslovalo 16 minut v kuse). Skutečná příčina posunutí okének: dorovnávání mezer (_day_true) při zvětšení 2× míchalo zvětšené a nezvětšené souřadnice a táhlo okénko do půli cesty k rohu okna; při zvětšení se teď vynechává a GTK dá okénko přesně nad obal samo (ověřeno: 876, 36 = cíl). Posuvník Ztmavení pozadí se použije a uloží až když se zastaví (ne v každém 5% kroku – každý krok znovu stylizoval celé okno)
 
 - **0.49.29** (2026-12-05) Windows přes celou obrazovku: okénka nad obalem (den, skladba, Měsíc, jména…) konečně na svém místě. GTK je tam kreslilo v polovičních souřadnicích (den vlevo přes informace o skladbě, skladba napůl mimo obal) a při tom tvrdilo, že je má správně – teď se okno okénka po zobrazení přesune podle toho, kde ho Windows opravdu má, a znovu po každém přeskládání. Ověřeno na 4K: levý okraj okénka přesně na obalu, bez černého rámečku

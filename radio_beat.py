@@ -16,13 +16,14 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.30"
+APP_VERSION = "0.49.31"
 
 import collections
 import ctypes
 import datetime
 import glob
 import html
+import io
 import itertools
 import array
 import calendar
@@ -9707,6 +9708,47 @@ UPRIGHT = {"bison", "castle", "pagoda", "house", "church", "factory", "tulip", "
            "blackcat", "mirror", "ladder", "horseshoe", "tau", "pi"} | {"n" + n for n in NUMBER_KINDS}
 
 
+# Each special day's photos in the day's box (the user: a hanukkiah for Chanuka, a tree with reindeer for Advent,
+# Mikuláš for Mikuláš: real photos, another one each day, AI-enhanced like the other boxes' photos): Wikimedia
+# Commons files, picked by hand (each looked at: lit, the eight branches and the helper, no other figures).
+HOLIDAY_PICS = {
+    "hanukkah": ("Oil menorahs, eighth night of Hanukkah.jpg", "A cat looks at a Menorah.jpg",
+                 "Hanukkah candles and latkes.jpg", "Hanukkah menorah at Zion Square, Jerusalem.jpg",
+                 "2022-12-26 Chanukka-Leuchter.jpg", "PikiWiki Israel 146 Hanukka חנוכה.Jpg",
+                 "Four oil menorahs, eighth night of Hanukkah.jpg", "Jerusalem Hannukah 021210.jpg",
+                 "Hanoukkia Brussels EU1.jpg"),
+    "advent": ("Christmas tree, reindeer, sled next to Lowndes County Judicial and Administrative Complex 2022.jpg",
+               "Vánoční ozdoba – zlatý sob na stromku.jpg", "Christmas Salling Aarhus 01.jpg",
+               "Trenó de Natal e renas entre as árvores iluminadas, Jardim Municipal do Funchal, Madeira - "
+               "2014-12-16 - DSC00911.jpg",
+               "Wood reindeer Christmas tree ornaments and pine needle boughs (18501210140).jpg",
+               "Adventní věnec 4.JPG", "Advent wreath in Einsiedeln Abbey.jpg", "LitAdventWreath.jpg",
+               "Advent wreath and Christmas pyramid.JPG",
+               "Overview of christmas advent wreath in 2023 at Masarykovo náměstí street in Třebíč, Třebíč District.jpg",
+               "3. Advent 06.jpg", "Christmas decorations in Łódź, December 2014 09.jpg",
+               "Main entrance Cala Millor Park Hotel with illuminated olive tree and reindeer.jpg",
+               "Reindeer, sled and Christmas tree, Lowndes County Courthouse Square, Christmas 2019.jpg",
+               "Vánoční ozdoba – zlatý sob na stromku 02.jpg"),
+    "nicholas": ("Družina svatého Mikuláše - St. Nicholas Retinue.jpg", "Krampus Salzburg with bishop and angel.jpg",
+                 "St. Nicholas Day in Bohemia 1939.jpg", "Nikolaus bei der Kinderbescherung.JPG",
+                 "CHOREA BOHEMICA-MIKULÁŠ.JPG", "Bavarian Nikolaus.JPG", "Ecka Mikulas-children.jpg",
+                 "Adventmarkt Krampus und Nikolo (6481043547).jpg", "Saint Nicolas 2015.jpg",
+                 "Küssnachter Samichlaus.jpg"),
+}
+
+
+def holiday_pic(h: str, t=None) -> str:
+    """The day's photo for special day `h` ('' when it has none): another one each day (by the day's number, so
+    every computer shows the same one and the hub shares its enhanced copy), round the list."""
+    names = HOLIDAY_PICS.get(h)
+    if not names:
+        return ""
+    t = t or time.localtime()
+    day = datetime.date(t.tm_year, t.tm_mon, t.tm_mday).toordinal()
+    return ("https://commons.wikimedia.org/wiki/Special:FilePath/"
+            + urllib.parse.quote(names[day % len(names)]) + "?width=1200")
+
+
 def holidays_today() -> list:
     """Today's special days (ids), from the HOLIDAYS calendar."""
     t = time.localtime()
@@ -10556,8 +10598,8 @@ STATE_ABOUT = {
 
 
 def day_summary() -> list:
-    """The hover box's text (Czech) as (kind, Pango markup) pieces, kind "head" (a headline: a red pill, like ON
-    AIR) or "text": the date, the name day, the state holiday and special days with a word on each, the
+    """The hover box's text (Czech) as (kind, Pango markup[, photo address]) pieces, kind "head" (a headline: a red
+    pill, like ON AIR) or "text" (a special day's with its photo): the date, the name day, the state holiday and special days with a word on each, the
     international days, and what's on the letters."""
     t = time.localtime()
     esc = GLib.markup_escape_text
@@ -10577,8 +10619,8 @@ def day_summary() -> list:
         about = [esc(holiday_about(h, t))] if h in HOLIDAY_ABOUT else []
         if EFFECTS.get("season"):
             about.append(f"<i>Padají: {esc(HOLIDAYS[h][1])}</i>")
-        if about:
-            out.append(("text", "\n".join(about)))
+        if about or holiday_pic(h, t):
+            out.append(("text", "\n".join(about), holiday_pic(h, t)))  # (its photo beside it, if it has one)
     days = d.get("days") or []
     if days:
         soon = d.get("soon") or {}
@@ -13246,7 +13288,7 @@ def weather_now(lat: float, lon: float) -> dict:
     hours = [t for t in (d.get("hourly") or {}).get("temperature_2m") or [] if t is not None]
     return {"temp": c["temperature_2m"], "hum": c["relative_humidity_2m"], "code": int(c["weather_code"]),
             "day": bool(c.get("is_day", 1)), "min": day["temperature_2m_min"][0], "max": day["temperature_2m_max"][0],
-            "turn": temp_turn(c["temperature_2m"], hours)}
+            "turn": temp_turn(c["temperature_2m"], hours), "hours": hours}
 
 
 def temp_turn(now: float, hours: list) -> float | None:
@@ -13276,24 +13318,28 @@ def _temp_color(t: float) -> str:
 
 def weather_lines(w: dict, place: str, lat: float, lon: float) -> dict:
     """What the weather view shows, pictures and numbers only: the sky (an emoji, or the moon drawn as it is
-    there now on a clear night, a cloud over it when partly cloudy), the temperature and where it's heading, the
-    humidity (a drop of glass, then the %)."""
+    there now on a clear night, a cloud over it when partly cloudy) with the temperature now on it, the next 24
+    hours' range in the order it comes, the humidity (a drop of glass, then the %)."""
     kind = WMO.get(w["code"], ("cloudy", ""))[0]
     moon = moon_sky(lat, lon)
     big = {"kind": kind, "night": not w["day"], "moon": None, "cloud": False}
     if not w["day"] and w["code"] in (0, 1, 2):  # a clear night: the moon as it is, a cloud over it when partly
         big = {"kind": None, "night": True, "moon": moon, "cloud": w["code"] == 2}
-    t, turn = round(w["temp"]), w.get("turn")
-    # now → where it's heading (the user: −1→5 when it'll rise, 5→−1 when it'll fall; one arrow right on both
-    # systems, not ↓ and ↑)
-    # within a degree all day: the one number and ± (the user: clear to everyone, no decimals)
-    now = f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>"
-    if turn is not None and round(turn) != t:  # (the arrow from another font: bigger)
-        temps = now + f"<span size='170%'>→</span><span foreground='{_temp_color(turn)}'>{round(turn)}</span> °C"
+    t = round(w["temp"])
+    # the temperature now on the sky's picture (WeatherView draws it there), beside it the next 24 hours' lowest
+    # and highest in the order they come, with a plain > (the user: "−8>−2" when it'll rise, "−2>−8" when it'll
+    # fall; the arrow was too wide, and "−1→0" didn't say which one was now); within a degree all day: ± and the
+    # one number (clear to everyone, no decimals)
+    hours = [w["temp"]] + list(w.get("hours") or [])
+    lo, hi = min(hours), max(hours)
+    if round(hi) - round(lo) >= 1 and hi - lo > 1:
+        first, last = (lo, hi) if hours.index(lo) < hours.index(hi) else (hi, lo)
+        temps = (f"<span foreground='{_temp_color(first)}'>{round(first)}</span>&gt;"
+                 f"<span foreground='{_temp_color(last)}'>{round(last)}</span> °C")
     else:  # (± first, as people write it: ±−1 °C)
-        temps = f"<span foreground='{_temp_color(w['temp'])}'>±</span>{now} °C"
-    return {"sky": big, "temps": temps, "hum": f"<span foreground='#9fe2ff'>{round(w['hum'])} %</span>",
-            "moon": moon, "place": place}
+        temps = f"<span foreground='{_temp_color(w['temp'])}'>±{t}</span> °C"
+    return {"sky": big, "temps": temps, "now": t, "now_color": _temp_color(w["temp"]),
+            "hum": f"<span foreground='#9fe2ff'>{round(w['hum'])} %</span>", "moon": moon, "place": place}
 
 
 # --- the weather box: today hour by hour, the next 7 days, the month ahead; photos by the weather and season ------
@@ -13818,7 +13864,7 @@ class WeatherView(Gtk.Widget):
         # phases beside the button 3 of the 4 ms the whole window took a frame.
         info = getattr(self, "info", None) or {}
         key = (self.room, self.off, self.hover, id(self.parts), getattr(self, "sy", 1.0),
-               repr(info.get("sky")), repr(info.get("moon")), MOON_FACE["v"])
+               repr(info.get("sky")), repr(info.get("moon")), MOON_FACE["v"], info.get("now"))
         baked(self, snap, key, self._draw, hold=self.parts)
 
     def _draw(self, snap) -> None:
@@ -13856,6 +13902,30 @@ class WeatherView(Gtk.Widget):
             draw_moon(cr, icon * 0.42, self.info["moon"])
             if sky["cloud"]:  # (a layer of its own: the moon's drawing turned its own)
                 _sky_cloud(snap.append_cairo(Graphene.Rect().init(0, 0, icon, h)), icon * 0.66, h * 0.70, icon * 0.56)
+        if self.info.get("now") is not None:  # the temperature now, on the sky's picture: big, outlined to read
+            gi.require_version("PangoCairo", "1.0")
+            from gi.repository import PangoCairo
+            lay = self.create_pango_layout(None)  # on the sun, a cloud or the moon alike
+            lay.set_markup(f"<b>{self.info['now']}°</b>", -1)
+            fd = lay.get_context().get_font_description() or Pango.FontDescription()
+            fd = fd.copy()
+            fd.set_absolute_size(icon * 0.5 * Pango.SCALE)
+            lay.set_font_description(fd)
+            ink = lay.get_pixel_extents()[0]
+            k = min(1.0, icon * 0.92 / max(1, ink.width))
+            cr = snap.append_cairo(Graphene.Rect().init(-4, -4, icon + 8, h + 8))
+            cr.translate(icon / 2, h / 2)
+            cr.scale(k, k)
+            cr.translate(-ink.x - ink.width / 2, -ink.y - ink.height / 2)
+            PangoCairo.layout_path(cr, lay)
+            cr.set_line_join(1)  # (round)
+            cr.set_source_rgba(0, 0, 0, 0.85)
+            cr.set_line_width(max(2.0, icon * 0.07) / k)
+            cr.stroke_preserve()
+            c = Gdk.RGBA()
+            c.parse(self.info.get("now_color", "#ffffff"))
+            cr.set_source_rgba(c.red, c.green, c.blue, 1)
+            cr.fill()
 
     def drop_rect(self):
         """Where the glass drop goes (x, y, w, h) in its coordinates: the window puts a DropGlass there."""
@@ -19025,6 +19095,7 @@ class Window(Adw.ApplicationWindow):
             return None
         return left, top, right - left, bottom - top
 
+    DAY_PIC = 150  # a special day's photo's side at the text's own size (scaled with it)
     DAY_TEXT_MOST = 0.9  # the day's text grows at most this much to fill its box (a quiet day's three lines were
     # blown up to 2.5x: too big); a long day's still shrinks to fit
 
@@ -19034,7 +19105,8 @@ class Window(Adw.ApplicationWindow):
         r = self.day_fit.get_margin_start()  # (the glass's corner radius on every side)
         tw = w - box.get_margin_start() - box.get_margin_end() - 2 * r - 4
         th = h - box.get_margin_top() - box.get_margin_bottom() - 2 * r
-        key = (tw, th, self._scale, tuple(lab.get_label() for lab in self._day_labels))
+        key = (tw, th, self._scale, tuple(lab.get_label() for lab in self._day_labels),
+               len(getattr(self, "_day_pics", ())))
         known = self.__dict__.setdefault("_day_fits", {})
         if key in known:  # (the same text in a box of a size seen before: the size found then; eight layouts
             self._day_text_f = known[key]  # of it cost a fifth of a second. Several sizes remembered: with only
@@ -19066,14 +19138,40 @@ class Window(Adw.ApplicationWindow):
             lab.set_attributes(attrs)
             if lab.has_css_class("day-head") and lab.get_prev_sibling() is not None:
                 lab.set_margin_top(round(10 * (f or 1.0)))
+        for pic, _url in getattr(self, "_day_pics", ()):  # (the photos grow and shrink with the words)
+            px = max(24, round(self.DAY_PIC * (f or 1.0)))
+            if pic.px != px:
+                pic.px = px
+                pic.queue_resize()
+
+    def day_pics(self) -> None:
+        """The day's photos as they come (and come back AI-enhanced)."""
+        for pic, url in getattr(self, "_day_pics", ()):
+            tex = self.app.show_pics.get(url)
+            if tex is not None and pic.get_paintable() is not tex:
+                pic.set_paintable(tex)
 
     def _day_fill(self) -> None:
         """The day's pieces as labels: headlines in red pills, the rest wrapped text."""
         while (c := self.day_text.get_first_child()) is not None:
             self.day_text.remove(c)
         self._day_labels = []
-        for kind, markup in day_summary():
+        self._day_pics = []  # (picture widget, its photo's address)
+        for kind, markup, *pic in day_summary():
             lab = Gtk.Label(label=markup, use_markup=True, wrap=True, xalign=0)
+            if pic and pic[0]:  # a special day's photo beside its words (AI-enhanced like the other boxes')
+                self.app.want_name_pic(pic[0])
+                sq = SquarePic(self.DAY_PIC, 10 * max(1.0, self._scale), valign=Gtk.Align.CENTER)
+                sq.set_paintable(self.app.show_pics.get(pic[0]))
+                self._day_pics.append((sq, pic[0]))
+                row = Gtk.Box(spacing=14, margin_top=4)
+                row.append(sq)
+                lab.set_hexpand(True)
+                lab.set_valign(Gtk.Align.CENTER)
+                row.append(lab)
+                self.day_text.append(row)
+                self._day_labels.append(lab)
+                continue
             if kind == "head":
                 lab.add_css_class("day-head")
                 lab.set_halign(Gtk.Align.START)  # the pill as wide as its words
@@ -20922,6 +21020,9 @@ class App(Adw.Application):
             act.connect("activate", lambda *_, pop=pop, show=show: self.win and (
                 getattr(self.win, pop).popdown() if getattr(self.win, pop).get_visible() else show(self.win)))
             self.add_action(act)
+        shot = Gio.SimpleAction.new("shot", None)  # (gdbus … Activate shot: the window with its open boxes on
+        shot.connect("activate", lambda *_: self.share.send_shot_now("shot"))  # the hub, as logs/<id>.shot)
+        self.add_action(shot)
         self.set_accels_for_action("app.info", ["i"])
         self.set_accels_for_action("app.settings", ["g"])
         q = Gio.SimpleAction.new("quit", None)
@@ -22900,6 +23001,8 @@ class App(Adw.Application):
             self.win.names_pics()
         if self.win and self.win.sky_pop.get_visible():
             self.win.sky_pics()
+        if self.win and self.win.day_pop.get_visible():
+            self.win.day_pics()
         if self.win:
             for which in ("wx", "st"):
                 if getattr(self.win, f"{which}_pop").get_visible():
@@ -22935,6 +23038,8 @@ class App(Adw.Application):
                 self.win.names_pics()
             if self.win and self.win.sky_pop.get_visible():
                 self.win.sky_pics()
+            if self.win and self.win.day_pop.get_visible():
+                self.win.day_pics()
             if self.win:
                 for which in ("wx", "st"):
                     if getattr(self.win, f"{which}_pop").get_visible():
@@ -22999,11 +23104,52 @@ class App(Adw.Application):
             self.recognise_text = "Vypnuto"
         self._recognise_changed()
 
+    def _shazam_py(self) -> str:
+        return (os.path.join(self.SHAZAM_DIR, "env", "Scripts", "python.exe") if WIN
+                else os.path.join(self.SHAZAM_DIR, "bin", "python3"))
+
+    def _shazam_setup_win(self, py: str):
+        """Windows: the app's own Python (MSYS2) has no pip and no build of shazamio's Rust part, so uv (one
+        program from Astral's releases on GitHub) puts a standard Python 3.12 and shazamio in the app's data,
+        once; recognise.py then runs there as on Linux. Returns the last step's result."""
+        uv = os.path.join(self.SHAZAM_DIR, "uv", "uv.exe")
+        env = dict(os.environ, UV_PYTHON_INSTALL_DIR=os.path.join(self.SHAZAM_DIR, "python"),
+                   UV_CACHE_DIR=os.path.join(self.SHAZAM_DIR, "cache"))
+        hide = {"creationflags": 0x08000000}  # (CREATE_NO_WINDOW: no console flashing up)
+        if not os.path.exists(uv):
+            import zipfile
+            os.makedirs(os.path.dirname(uv), exist_ok=True)
+            req = urllib.request.Request("https://github.com/astral-sh/uv/releases/latest/download/"
+                                         "uv-x86_64-pc-windows-msvc.zip", headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=120) as r, zipfile.ZipFile(io.BytesIO(r.read())) as z:
+                name = next(n for n in z.namelist() if n.endswith("uv.exe"))
+                with open(uv, "wb") as f:
+                    f.write(z.read(name))
+        r = subprocess.run([uv, "venv", os.path.join(self.SHAZAM_DIR, "env"), "--python", "3.12"],
+                           capture_output=True, text=True, env=env, timeout=900, **hide)
+        if r.returncode == 0:
+            r = subprocess.run([uv, "pip", "install", "--python", py, "shazamio"],
+                               capture_output=True, text=True, env=env, timeout=900, **hide)
+        return r
+
     def _shazam_setup(self) -> None:
         """The private Python environment with shazamio (once)."""
-        py = os.path.join(self.SHAZAM_DIR, "bin", "python3")
-        ok = os.path.exists(py) and subprocess.run([py, "-c", "import shazamio"], capture_output=True).returncode == 0
-        if not ok:
+        py = self._shazam_py()
+        hide = {"creationflags": 0x08000000} if WIN else {}
+        ok = os.path.exists(py) and subprocess.run([py, "-c", "import shazamio"], capture_output=True,
+                                                   **hide).returncode == 0
+        if not ok and WIN:
+            GLib.idle_add(self._recognise_status, "Instaluje se Python 3.12 a shazamio přes uv (jednou)…")
+            try:
+                r = self._shazam_setup_win(py)
+            except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as e:
+                GLib.idle_add(self._recognise_status, f"shazamio nešlo nainstalovat: {e}"[:160])
+                return
+            if r.returncode != 0:
+                GLib.idle_add(self._recognise_status, "shazamio nešlo nainstalovat: "
+                              + ((r.stderr or "").strip().splitlines() or ["?"])[-1][:120])
+                return
+        elif not ok:
             GLib.idle_add(self._recognise_status, "Instaluje se shazamio (jednou)…")
             r = subprocess.run(["python3", "-m", "venv", self.SHAZAM_DIR], capture_output=True, text=True)
             if r.returncode == 0:
@@ -23066,8 +23212,9 @@ class App(Adw.Application):
             rec = time.monotonic() - t0
             if r.returncode == 0:
                 t1 = time.monotonic()
-                r = subprocess.run([os.path.join(self.SHAZAM_DIR, "bin", "python3"), os.path.join(HERE, "recognise.py"),
-                                    clip], capture_output=True, text=True, timeout=60)
+                r = subprocess.run([self._shazam_py(), os.path.join(HERE, "recognise.py"), clip],
+                                   capture_output=True, text=True, timeout=60,
+                                   **({"creationflags": 0x08000000} if WIN else {}))
                 took = time.monotonic() - t1
                 got = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
                 if got.get("artist") and got.get("title"):
