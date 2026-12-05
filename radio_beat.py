@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.23"
+APP_VERSION = "0.49.24"
 
 import collections
 import ctypes
@@ -321,9 +321,10 @@ def win_hand_over() -> bool:
         return False
 
 
-def win_listen(show) -> None:
+def win_listen(show, act=None) -> None:
     """(A thread, Windows.) Waits for a second start's "show". The pipe may still be the old one's for a moment
-    after an update's restart: tried again till it's free."""
+    after an update's restart: tried again till it's free. Anything else is handed to `act` (the app's actions
+    by name, "full", "window": for checking the boxes from afar, as gdbus does in Linux)."""
     from multiprocessing.connection import Listener
     while True:
         try:
@@ -331,8 +332,11 @@ def win_listen(show) -> None:
                 while True:
                     try:
                         with ls.accept() as c:
-                            if c.recv() == "show":
+                            what = c.recv()
+                            if what == "show":
                                 GLib.idle_add(show, priority=GLib.PRIORITY_DEFAULT)
+                            elif act and isinstance(what, str):
+                                GLib.idle_add(lambda w=what: (act(w), False)[1], priority=GLib.PRIORITY_DEFAULT)
                     except (OSError, EOFError):
                         continue
         except OSError:
@@ -13005,9 +13009,10 @@ def weather_lines(w: dict, place: str, lat: float, lon: float) -> dict:
     if not w["day"] and w["code"] in (0, 1, 2):  # a clear night: the moon as it is, a cloud over it when partly
         big = {"kind": None, "night": True, "moon": moon, "cloud": w["code"] == 2}
     t, lo, hi = round(w["temp"]), round(w["min"]), round(w["max"])
-    temps = (f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>  "  # (no ° or C: plainly temperatures)
-             f"<span foreground='{_temp_color(w['min'])}'>↓{lo}</span> "
-             f"<span foreground='{_temp_color(w['max'])}'>↑{hi}</span>")
+    # now, then the day's lowest → highest °C (the user: one arrow right on both systems, not ↓ and ↑)
+    temps = (f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>  "
+             f"<span foreground='{_temp_color(w['min'])}'>{lo}</span>→"
+             f"<span foreground='{_temp_color(w['max'])}'>{hi}</span> °C")
     return {"sky": big, "temps": temps, "hum": f"<span foreground='#9fe2ff'>{round(w['hum'])} %</span>",
             "moon": moon, "place": place}
 
@@ -20665,7 +20670,8 @@ class App(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         if WIN:
-            threading.Thread(target=win_listen, args=(lambda: (self.show_window(), False)[1],), daemon=True).start()
+            threading.Thread(target=win_listen, args=(lambda: (self.show_window(), False)[1], self._pipe_act),
+                             daemon=True).start()
         threading.Thread(target=self._gpu_watch, daemon=True).start()
         threading.Thread(target=self._background, daemon=True).start()
         threading.Thread(target=self._names_ahead, daemon=True).start()
@@ -20753,6 +20759,14 @@ class App(Adw.Application):
             return 0
         self.show_window()
         return 0
+
+    def _pipe_act(self, what: str) -> None:
+        """A command through the Windows pipe: "full", "window", or one of the app's actions (box-day…)."""
+        if what in ("full", "window") and self.win:
+            self.show_window()
+            self.win.fullscreen() if what == "full" else self.win.unfullscreen()
+        elif self.lookup_action(what):
+            self.activate_action(what, None)
 
     def show_window(self):
         if not self.win:

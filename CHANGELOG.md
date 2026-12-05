@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.24** (2026-12-05) Počasí vlevo nahoře: teď a pak dnešní nejnižší → nejvyšší teplota s °C (−1  −3→0 °C) místo šipek dolů a nahoru, stejně ve Windows i v Linuxu. Windows: příkazy přes rouru aplikace (okno dne, o skladbě, celá obrazovka) pro kontrolu okének na dálku
+
 - **0.49.23** (2026-12-05) Windows: šipky ↓ ↑ → (počasí, vylepšené obrázky, panel ⓘ) už nejsou čtverečky s kódem – písma Oswald a Anton šipky nemají a Windows si je jinde nedohledají, teď je vezmou z Segoe UI Symbol. Dvojklik kamkoli přes celou obrazovku ve Windows zmenší okno, stejně jako tlačítko ×. Mezipaměť obrázků na novém počítači ukazuje i na kolik let místo vystačí (podle toho, kolik nových skladeb rádio denně zahraje). Ve Windows místo „chybí pactl“ vysvětlení, že to jde jen v Linuxu. Okno o skladbě se při otevření vyfotí na hub (každá stránka, nejvýš 6 na skladbu), obrázek okna teď ukáže i otevřená okénka. Text o skladbě, kapele a albu: nepovedený překlad (vyčerpaný denní limit překladače) se už neukáže ani neuloží jako „…“, zkusí se znovu
 
 - **0.49.22** (2026-12-05) Okno o skladbě: u kapely její členové z Wikidat – co hrají a kdy se narodili, kolik je jim let, nebo kdy zemřeli (Katapult: Oldřich Říha, zpěvák, * 1948, 78 let; Karel „Káša“ Jahn, bubeník, 1949–2009…). Text o kapele se bere nejdřív z české Wikipedie a nepovedený překlad se už neuloží jako „…“ (u Katapultu bylo jen to: anglický „Katapult“ je program pro KDE)
