@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.20** (2026-12-05) Všechna anglická křestní jména česky: co je slovem, se přeloží (Páčidlo Stránka – Jimmy Page, Splávek Dylan, Rozumím Vody, Obleč McLean, Sužuj Nilsson, Kámoš Chlápek), ostatní dostanou český tvar (Jan Lennon, Pavel McCartney, Pepa Kokršpaněl, Honza Zima, Ludvík Silnoruký, Valtr Pstruh…); 144 jmen, hub tak překládá i nová
+
 - **0.49.19** (2026-12-05) Křestní jména česky, ať to zní česky: Tomáš Malicherný (Tom Petty), Tomáš Čeká (Tom Waits), Tomáš Pilař (Tom Sawyer), Kapela Tomáše Robinsona; překladač na hubu to dělá tak i u nových jmen
 
 - **0.49.18** (2026-12-05) Názvy na obrazovce se nejdřív ptají hubu, i na počítači s vlastním klíčem DeepL: hub hned vrátí, co už má kterýkoli počítač (všude stejná čeština), a nový název přeloží Claude; DeepL až potom. DeskMini ukazoval „The Spy“ minuty anglicky, zatímco tady byl „Špión“ (DeepL ho vrátil jako jméno a na hub se čekalo 10 minut; teď nanejvýš minutu)

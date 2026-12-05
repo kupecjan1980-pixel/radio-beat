@@ -56,7 +56,10 @@ For every name in the JSON list below give its natural Czech translation, the wa
 - A person's longer name: translate every part that is an English word, first names too, keep the rest:
   Billy Idol → Obušek Modla, Alice Cooper → Alenka Bednářová, Chuck Berry → Hoď Bobule, Cat Stevens → Kocour
   Stevens, Bruce Springsteen → Bruce Pramenokámen. A first name kept as a name goes into its Czech form when it
-  has one, so it sounds Czech: Tom Petty → Tomáš Malicherný, Tom Waits → Tomáš Čeká.
+  has one, so it sounds Czech: Tom Petty → Tomáš Malicherný, Tom Waits → Tomáš Čeká, John Lennon → Jan
+  Lennon, Joe Cocker → Pepa Kokršpaněl. But a first name that is itself an English word is translated as the
+  word first: Billy → Obušek, Jimmy → Páčidlo (Jimmy Page → Páčidlo Stránka), Bob → Splávek, Roger → Rozumím,
+  Don → Obleč, Harry → Sužuj, Buddy → Kámoš.
 - Leave out additions like years, "(Live)", "(Remastered)", "- Single", "(Deluxe Edition)" in the Czech.
 Give an empty string "" ONLY when nothing in it means anything in English: a plain personal name with no
 word in it (Joe Lynn Turner), names already Czech or Slovak (also without accents, like "BALADA O SPINAVEJCH
