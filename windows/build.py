@@ -1,7 +1,7 @@
 """Packs Rádio Beat for Windows (the Vojta / Adalbert troglodyte edition): run with MSYS2's UCRT64 Python after
 `pacman -S` of the packages in .github/workflows/windows.yml. Makes dist/RadioBeat/:
 
-  runtime/  Python, GTK 4, libadwaita, PyGObject, pycairo and mpv from MSYS2 (only what they need)
+  runtime/  Python, GTK 4, libadwaita, PyGObject, pycairo, mpv and ffmpeg (the AI pictures' steps) from MSYS2
   app/      the app's own files and VERSION (the commit), which the app replaces itself when it updates
 
 windows/installer.iss then turns it into one setup .exe (installed per user, no administrator needed).
@@ -19,7 +19,7 @@ PY = f"python{sys.version_info.major}.{sys.version_info.minor}"
 
 APP_FILES = ["radio_beat.py", "titles_cs.json", "days_cz.json", "logo-hd.png", "LICENSE", "README.md", "CHANGELOG.md"]
 APP_DIRS = ["fonts", "appicon", "certs"]
-EXES = ["python.exe", "pythonw.exe", f"{PY}.exe", "mpv.exe", "gdbus.exe", "gspawn-win64-helper.exe",
+EXES = ["python.exe", "pythonw.exe", f"{PY}.exe", "mpv.exe", "ffmpeg.exe", "gdbus.exe", "gspawn-win64-helper.exe",
         "gspawn-win64-helper-console.exe"]
 # what's not needed of Python's own library
 PY_SKIP = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "unittest", "pydoc_data",

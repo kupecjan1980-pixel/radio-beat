@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.17** (2026-12-05) Windows: AI vylepšování obrázků jako na Linuxu, na grafické kartě (Real-ESRGAN přes Vulkan na RX 7900 XTX / Arc A770, odšumování ffmpeg na GPU, zaostřování na CPU s AVX-512); ffmpeg.exe je v instalátoru. Na samostatné grafické kartě se AI už nepozastavuje kvůli animacím a otevřeným panelům (zvládne obojí naráz). Překlady: všechno, co něco znamená, se překládá – název, který DeepL nebo bezplatná služba nechaly anglicky (Mean Streak), se jednou zeptá ještě Clauda na hubu; 421 dalších jmen, skladeb a alb z historie dostalo český název (R.E.M. → Rychlé pohyby očí, Robin Hood → Červenka Kapuce, Woodkid → Dřevěný kluk…)
+
 - **0.49.16** (2026-12-05) I křestní jména a příjmení, která jsou slovy: Obušek Modla (Billy Idol), Tyč Stewart, Hoď Bobule (Chuck Berry), Okraď Zombie, Tom Malicherný, Tina Obracečka, Bruce Pramenokámen, Útes Bohatý, Lou Rákos, Jimmy Stránka, Brian Květen, Neil Mladý… (21 jmen)
 
 - **0.49.15** (2026-12-05) Jednoslovné přezdívky jako Pan Žihadlo: Pan Sekaná (Meat Loaf), Pan Sek (Slash), Pan Princ, Pan Bůh (Dio), Pan Ryba (Fish), Pan Mazaný (Sly), Pan Tuleň (Seal), Pan Hrana (The Edge), Pan Blecha (Flea); dvouslovná jména zůstávají (Alenka Bednářová)

@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.16"
+APP_VERSION = "0.49.17"
 
 import collections
 import ctypes
@@ -46,7 +46,7 @@ import urllib.parse
 import urllib.request
 
 # Windows (the Vojta / Adalbert troglodyte edition, 2026-12-05): the same app on Python, GTK 4 and mpv from MSYS2, packed by
-# windows/build.py; what only Linux has (PipeWire, the tray over D-Bus, the Sound Blaster X3, AI pictures) is off
+# windows/build.py; what only Linux has (PipeWire, the tray over D-Bus, the Sound Blaster X3) is off; AI pictures as on Linux
 WIN = sys.platform == "win32"
 EDITION = "Vojta / Adalbert troglodyte edition" if WIN else ""
 if WIN:
@@ -56,6 +56,13 @@ if WIN:
 
     def _popen_quiet(self, *args, **kw):
         kw.pop("preexec_fn", None)
+        cmd = args[0] if args else kw.get("args")
+        if isinstance(cmd, list) and cmd[:1] == ["nice"]:  # (the enhancer's background work: idle priority)
+            cmd = cmd[3:] if cmd[1:2] == ["-n"] else cmd[1:]
+            args = (cmd, *args[1:]) if args else args
+            if not args:
+                kw["args"] = cmd
+            kw["creationflags"] = kw.get("creationflags", 0) | 0x00000040  # IDLE_PRIORITY_CLASS
         if kw.pop("start_new_session", False):  # (outlives us: out of the job below too, an update's restart)
             kw["creationflags"] = kw.get("creationflags", 0) | 0x00000008 | 0x01000000  # DETACHED, BREAKAWAY
         kw["creationflags"] = kw.get("creationflags", 0) | 0x08000000  # CREATE_NO_WINDOW
@@ -3773,6 +3780,9 @@ class Tray:
 
 ESR_URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
 ESR_SHA256 = "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
+if WIN:  # (the same release's Windows build: the .exe and the OpenMP DLL it needs)
+    ESR_URL = ESR_URL.replace("-ubuntu.zip", "-windows.zip")
+    ESR_SHA256 = "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d"
 ESR_MODEL = "realesrgan-x4plus"  # photos
 ESR_MODEL_ART = "realesrgan-x4plus-anime"  # the logo: flat colours, letters
 ESR_QUICK = "realesr-animevideov3"  # the quick first pass (its -x4 file)
@@ -3829,6 +3839,14 @@ DISCRETE_GPU = re.compile(r"nvidia|geforce|rtx|gtx|quadro|radeon (rx|pro)|\bDG2\
 
 
 def _cpu_name() -> str:
+    if WIN:
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+                name = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+            return re.sub(r"\s+(w/|with) .*$|\s+\d+-Core Processor$|\(R\)|\(TM\)", "", name).strip()
+        except OSError:
+            return "(unknown)"
     try:
         with open("/proc/cpuinfo") as f:
             for line in f:
@@ -3843,6 +3861,10 @@ def _cpu_name() -> str:
 
 def _simd() -> str:
     """The widest vector instructions this CPU has: ffmpeg picks its own code by them."""
+    if WIN:  # (IsProcessorFeaturePresent: 41 AVX-512F, 40 AVX2, 39 AVX, 38 SSE4.2, 10 SSE2)
+        has = ctypes.windll.kernel32.IsProcessorFeaturePresent
+        return next((name for f, name in ((41, "AVX-512"), (40, "AVX2"), (39, "AVX"), (38, "SSE4.2"), (10, "SSE2"))
+                     if has(f)), "")
     try:
         with open("/proc/cpuinfo") as f:
             flags = next((line.split(":", 1)[1].split() for line in f if line.startswith("flags")), [])
@@ -3858,13 +3880,54 @@ SIMD = _simd()
 DENOISE_THREADS = 2
 
 
+def _children_cpu() -> float:
+    """Seconds of CPU the processes this one started have used (ended ones too)."""
+    if not WIN:
+        import resource
+        ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return ru.ru_utime + ru.ru_stime
+    try:
+        k32 = ctypes.windll.kernel32
+        acc = (ctypes.c_int64 * 6)()  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: user, kernel time first (100 ns)
+        k32.QueryInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+                                                  ctypes.c_void_p]
+        if not k32.QueryInformationJobObject(globals().get("_JOB"), 1, acc, ctypes.sizeof(acc), None):
+            return 0.0
+        t = (ctypes.c_int64 * 4)()
+        k32.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.c_void_p] * 4
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.GetProcessTimes(k32.GetCurrentProcess(), ctypes.byref(t, 0), ctypes.byref(t, 8), ctypes.byref(t, 16),
+                            ctypes.byref(t, 24))
+        return max(0.0, (acc[0] + acc[1] - t[2] - t[3]) / 1e7)
+    except (OSError, AttributeError):
+        return 0.0
+
+
+def _proc_signal(proc, what: str) -> None:
+    """Stop, let go on or end a running program: SIGSTOP/SIGCONT/SIGKILL; on Windows the process suspended,
+    resumed (ntdll) or terminated. (Windows counts suspends, where a second SIGSTOP changes nothing: there a
+    program stopped twice and let go once stayed stopped for good, the GPU denoise test with it.)"""
+    try:
+        if not WIN:
+            os.kill(proc.pid, {"stop": signal.SIGSTOP, "cont": signal.SIGCONT, "kill": signal.SIGKILL}[what])
+        elif what == "kill":
+            proc.kill()
+        elif getattr(proc, "rb_paused", False) != (what == "stop"):  # (Windows counts suspends: once each way)
+            proc.rb_paused = what == "stop"
+            nt = ctypes.windll.ntdll
+            fn = nt.NtSuspendProcess if what == "stop" else nt.NtResumeProcess
+            fn.argtypes = [ctypes.c_void_p]
+            fn(int(proc._handle))
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
 class GpuWatch:
     """A step watched: how busy the GPU was and at what clock (amdgpu's sysfs), the watts the chip drew (the
     amdgpu sensor: the whole chip on an APU), and how many CPU threads the step's programs kept busy on
     average (their CPU time over the step's time)."""
 
     def __init__(self, enh=None):
-        import resource
         self.enh = enh
         self.paused0 = dict(enh.paused) if enh else {}
         self.busy: list[int] = []
@@ -3877,8 +3940,7 @@ class GpuWatch:
         self.power = next((p for d in sorted(glob.glob("/sys/class/drm/card*/device/hwmon/hwmon*"))
                            for p in (os.path.join(d, "power1_average"), os.path.join(d, "power1_input"))
                            if os.path.exists(p)), None)
-        ru = resource.getrusage(resource.RUSAGE_CHILDREN)
-        self.cpu0, self.t0 = ru.ru_utime + ru.ru_stime, time.monotonic()
+        self.cpu0, self.t0 = _children_cpu(), time.monotonic()
         self.run = True  # (memory is watched even without GPU sensors)
         if self.run:
             threading.Thread(target=self._loop, daemon=True).start()
@@ -3928,7 +3990,6 @@ class GpuWatch:
     def stop(self, gpu: bool = True) -> str:
         """ "GPU vytížená 84 % při 1980 z 2000 MHz, 23 W, 3,2 z 16 vláken CPU" (averages over the step; the GPU
         part only for a GPU step, and only what it could tell)."""
-        import resource
         self.run = False
         parts = []
         if gpu and len(self.busy) >= 2:
@@ -3938,10 +3999,9 @@ class GpuWatch:
             parts.append(text)
         if self.watts:
             parts.append(f"{sum(self.watts) / len(self.watts):.0f} W")
-        ru = resource.getrusage(resource.RUSAGE_CHILDREN)
         took = time.monotonic() - self.t0
         if took > 0.2:
-            used = (ru.ru_utime + ru.ru_stime - self.cpu0) / took
+            used = (_children_cpu() - self.cpu0) / took
             parts.append(f"{used:.1f}".replace(".", ",") + f" z {os.cpu_count() or 1} vláken CPU")
             # what it waited for meanwhile: stopped (and why), the GPU (a GPU step's CPU just feeds it), or
             # reading and writing the picture (one thread, whatever the CPU has)
@@ -4052,13 +4112,13 @@ class Enhancer:
 
     def __init__(self, on_status=None, on_picture=None):
         self.dir = os.path.join(DATA_DIR, "realesrgan")
-        self.bin = os.path.join(self.dir, "realesrgan-ncnn-vulkan")
+        self.bin = os.path.join(self.dir, "realesrgan-ncnn-vulkan" + (".exe" if WIN else ""))
         self.models = os.path.join(self.dir, "models")
         self.tile_file = os.path.join(self.dir, "tile")
         # Written when the GPU was lost (reset) while Real-ESRGAN ran: the iGPU's compute timed out on a big tile
         # (2026-11-03 on the Vega: ring comp_1.3.0 timeout → GPU reset). From then on only the smallest tiles.
         self.hang_file = os.path.join(self.dir, "gpu-hang")
-        self.own_ffmpeg = os.path.join(DATA_DIR, "ffmpeg", "ffmpeg")
+        self.own_ffmpeg = os.path.join(DATA_DIR, "ffmpeg", "ffmpeg" + (".exe" if WIN else ""))
         self.ffmpeg = shutil.which("ffmpeg")
         self.ai = None  # True: GPU found and tested; False: no usable GPU; None: not known yet
         self.gpu: str | None = None
@@ -4213,28 +4273,33 @@ class Enhancer:
 
     def _stopped(self) -> bool:
         """Waiting: something animates, or a menu, panel or box is open. All of it waits, the small pictures'
-        quick steps too: on a graphics chip shared with the screen even those took frames from an open panel."""
-        return self.held or self.quiet
+        quick steps too: on a graphics chip shared with the screen even those took frames from an open panel.
+        Never on a graphics card of its own (RX 7900 XTX, Arc A770): it does both at once without a dropped frame,
+        and stopping and letting go of the programs ten times a second only slowed the pictures down."""
+        return (self.held or self.quiet) and not self.discrete()
+
+    def _quiet(self) -> bool:
+        """A panel open, and the AI's GPU is one that draws it too: only the small pictures' quick steps."""
+        return self.quiet and not self.discrete()
+
+    def discrete(self) -> bool:
+        """The AI runs on a graphics card of its own (not one sharing the computer's memory, nor the CPU)."""
+        return bool(self.ai and self.gpu) and not self.soft and bool(DISCRETE_GPU.search(self.gpu))
 
     def hold(self, on: bool) -> None:
         """Stop (or let go on) the enhancing while something animates."""
-        if WIN:  # (no enhancing there, nor stopping processes by signals)
-            return
         with self.plock:
             if on and not self.held:
                 self.held_at = time.monotonic()
             self.held = on
-            self._signal(signal.SIGSTOP if self._stopped() else signal.SIGCONT)
+            self._signal("stop" if self._stopped() else "cont")
 
     def set_quiet(self, on: bool) -> None:
         """A panel ('i', gear) open: only the small pictures' quick steps run, the full ones wait for it to
         close (fluid scrolling and animations)."""
-        if WIN:
-            self.quiet = on
-            return
         with self.plock:
             self.quiet = on
-            self._signal(signal.SIGSTOP if self._stopped() else signal.SIGCONT)
+            self._signal("stop" if self._stopped() else "cont")
         self.wake.set()
 
     # How long the steps' programs were stopped, and why (shown with each step: a step that waited isn't one
@@ -4243,59 +4308,54 @@ class Enhancer:
     _stopped_at: tuple | None = None  # (when, why)
 
     def _signal(self, sig) -> None:
-        if WIN:
-            return
         now = time.monotonic()
-        if sig == signal.SIGSTOP and self.procs and self._stopped_at is None:
+        if sig == "stop" and self.procs and self._stopped_at is None:
             why = "dokončení animace" if self.held else "zavření panelu" if self.quiet else "rezervu pro plynulý obraz"
             self._stopped_at = (now, why)
-        elif sig in (signal.SIGCONT, signal.SIGKILL) and self._stopped_at is not None:
+        elif sig in ("cont", "kill") and self._stopped_at is not None:
             at, why = self._stopped_at
             self.paused[why] = self.paused.get(why, 0.0) + now - at
             self._stopped_at = None
         for p in list(self.procs):
-            try:
-                os.kill(p.pid, sig)
-            except OSError:
-                pass
+            _proc_signal(p, sig)
 
     def _duty(self) -> None:
-        if WIN:
-            return
         while True:
             time.sleep(0.1 * self.SHARE)
             with self.plock:
                 if self.held and time.monotonic() - self.held_at > 30:
                     self.held = False  # a lost "mouse left": never wait for good
                     if not self._stopped():
-                        self._signal(signal.SIGCONT)
-                if not self.procs or self._stopped():
+                        self._signal("cont")
+                if not self.procs or self._stopped() or self.discrete():
                     continue
-                self._signal(signal.SIGSTOP)
+                self._signal("stop")
             time.sleep(0.1 * (1 - self.SHARE))
             with self.plock:
                 if not self._stopped():
-                    self._signal(signal.SIGCONT)
+                    self._signal("cont")
 
     def _spawn(self, cmd: list) -> subprocess.Popen:
         # ends with the app (it may be stopped by the duty cycle: it would wait for good)
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-                                preexec_fn=_killed_with_parent)
+                                preexec_fn=None if WIN else _killed_with_parent)
+        if WIN:  # (TerminateProcess leaves exit code 1, not a negative signal: marked, told apart in _reap)
+            proc.kill = lambda p=proc: (setattr(p, "rb_killed", True), subprocess.Popen.kill(p))
         with self.plock:
             self.procs.add(proc)
             if self._stopped():
-                os.kill(proc.pid, signal.SIGSTOP)
+                _proc_signal(proc, "stop")
         return proc
 
     def stop_all(self) -> None:
         """Quitting: whatever runs ends (let go first if it was stopped)."""
-        if WIN:
-            return
         with self.plock:
-            self._signal(signal.SIGCONT)
-            self._signal(signal.SIGKILL)
+            self._signal("cont")
+            self._signal("kill")
 
     def _reap(self, proc) -> None:
+        if getattr(proc, "rb_killed", False) and proc.returncode is not None and proc.returncode >= 0:
+            proc.returncode = -9  # (ended on purpose, as on Linux: not the GPU's failure)
         with self.plock:
             self.procs.discard(proc)
 
@@ -4438,6 +4498,9 @@ class Enhancer:
                     GLib.idle_add(lambda: (then(), False)[1])
             if not need:
                 break
+            if WIN and not self._ffmpeg_ok() and self._esr_ok():
+                self._say("Chybí ffmpeg.exe (přichází s instalátorem): stáhněte a spusťte instalátor Rádia Beat znovu")
+                return
             self._say(f"Stahuje se {' a '.join(need)}…")
             got = (self._esr_ok() or self._install_esr()) and (self._ffmpeg_ok() or self._install_ffmpeg())
             if got:
@@ -4490,18 +4553,23 @@ class Enhancer:
         if hashlib.sha256(blob).hexdigest() != ESR_SHA256:
             print("enhancer: Real-ESRGAN download doesn't match its checksum, not used", file=sys.stderr)
             return False
-        want = {"realesrgan-ncnn-vulkan"} | {f"models/{f}" for f in self.MODEL_FILES}
+        exe = os.path.basename(self.bin)
+        want = {exe} | {f"models/{f}" for f in self.MODEL_FILES} | ({"vcomp140.dll"} if WIN else set())
         tmp = self.dir + ".part"
         shutil.rmtree(tmp, ignore_errors=True)
         try:
             with zipfile.ZipFile(io.BytesIO(blob)) as z:
                 for name in z.namelist():
-                    if name in want:
-                        dest = os.path.join(tmp, name)
+                    if name.split("/", 1)[-1] in want and name.count("/") and not name.startswith("models/"):
+                        name_in = name.split("/", 1)[-1]
+                    else:
+                        name_in = name
+                    if name_in in want:
+                        dest = os.path.join(tmp, name_in)
                         os.makedirs(os.path.dirname(dest), exist_ok=True)
                         with z.open(name) as src, open(dest, "wb") as out:
                             shutil.copyfileobj(src, out)
-            os.chmod(os.path.join(tmp, "realesrgan-ncnn-vulkan"), 0o755)
+            os.chmod(os.path.join(tmp, exe), 0o755)
             shutil.rmtree(self.dir, ignore_errors=True)
             os.replace(tmp, self.dir)
         except (OSError, zipfile.BadZipFile) as e:
@@ -4512,6 +4580,8 @@ class Enhancer:
         return True
 
     def _install_ffmpeg(self) -> bool:
+        if WIN:  # (the installer brings ffmpeg.exe beside mpv; nothing to download)
+            return False
         """A static ffmpeg build when the system has none (checked against the
         site's published MD5)."""
         import hashlib
@@ -4636,12 +4706,6 @@ class Enhancer:
                                 f"{size[0]}×{size[1]} px, {cz_steps(steps)} (z mezipaměti)", kind)
             self.drop(kind)
             return
-        if WIN:
-            name = os.path.basename(hit)
-            if self.fetch and name not in self._win_tried:
-                self._win_tried.add(name)
-                threading.Thread(target=self._fetch_only, args=(kind, name, data, done), daemon=True).start()
-            return
         self.jobs[kind] = (key, data, src_size, size, done, screen)
         r = self.running
         if r and self.proc and ((r[0] == kind and r[1] != key) or (self._low(r[0]) and not self._low(kind))):
@@ -4673,7 +4737,7 @@ class Enhancer:
 
     def _must_yield(self, kind: str) -> bool:
         # (not while a panel is open: then only the small pictures are made, the rest waits for it to close)
-        return self._low(kind) and not self.quiet and any(not self._low(k) for k in list(self.jobs))
+        return self._low(kind) and not self._quiet() and any(not self._low(k) for k in list(self.jobs))
 
     def drop(self, kind: str) -> None:
         self.jobs.pop(kind, None)
@@ -4735,7 +4799,7 @@ class Enhancer:
             self.wake.clear()
             # Nothing before the GPU test is done: no plain resizes while AI may still come.
             while self.jobs and self.ai is not None:
-                if self.quiet:  # a panel open: only the small pictures' quick steps, the rest after it closes
+                if self._quiet():  # a panel open: only the small pictures' quick steps, the rest after it closes
                     kind = next((k for k in self.jobs if k in self.first),
                                 next((k for k in self.jobs if k.startswith("pic:")), None))
                     if kind is None:
@@ -4780,7 +4844,7 @@ class Enhancer:
         key, data, (w0, h0), size, done, screen = job
         # a small picture while a panel is open: the quick AI pass and sharpening only, not cached (the full
         # enhancing follows in the background once the panels are closed)
-        self.light = kind.startswith("pic:") and self.quiet
+        self.light = kind.startswith("pic:") and self._quiet()
         what = {"cover": "Obal", "track": "Obal", "logo": "Logo"}.get(kind, "Obrázek pořadu")
         self.model = ESR_MODEL_ART if kind in ("logo", "icon") else ESR_MODEL
         same = size == (w0, h0)  # big enough already: no upscaling
@@ -5181,7 +5245,7 @@ class Enhancer:
         """Why an old picture can't be made now (shown in the notes), None: it can."""
         if self.ai is not True or self.soft:
             return "bez AI na GPU se nedělají"
-        if self.jobs or self.running or self.quiet or self.held:
+        if self.jobs or self.running or self._stopped():
             return "teď se vylepšuje to, co je vidět"
         if self.cache_allowed >= 0 and self.cache_used > self.cache_allowed * 0.9:
             return "mezipaměť je skoro plná"
@@ -20474,8 +20538,7 @@ class App(Adw.Application):
                                                       name_about("Rádio Beat", HOST_WORDS + MUSIC_WORDS, ("cs", "en"))),
                          daemon=True).start()
         threading.Thread(target=self._load_past, daemon=True).start()
-        if not WIN:  # (the AI enhancer's programs are Linux ones)
-            threading.Thread(target=self._install_upscaler, daemon=True).start()
+        threading.Thread(target=self._install_upscaler, daemon=True).start()
         if self.card_on():
             self.card.start()
         self.start_mpv()
@@ -21918,7 +21981,44 @@ class App(Adw.Application):
             known[key] = ""
             shown = plain_title(title).strip()
             self._title_ask(key, shown.title() if shown.isupper() else shown)
+        elif ask and known.get(key) == "" and key not in self._second_asked():
+            # left with no Czech by DeepL or the free service (they take "Mean Streak" for a name and give it
+            # back): the hub's Claude asked once more, whatever this computer's key (the user: all translated)
+            self._second_asked().add(key)
+            shown = plain_title(title).strip()
+            self.__dict__.setdefault("_title_second", []).append((key, shown.title() if shown.isupper() else shown))
+            self.__dict__.setdefault("_title_wake", threading.Event()).set()
         return known.get(key, "")
+
+    SECOND_FILE = TITLES_GOT + ".hub-asked"
+
+    def _second_asked(self) -> set:
+        """Names the hub's Claude was asked about after the services left them without Czech (kept on disk)."""
+        if "_second" not in self.__dict__:
+            try:
+                with open(self.SECOND_FILE, encoding="utf-8") as f:
+                    self._second = set(json.load(f))
+            except (OSError, ValueError, TypeError):
+                self._second = set()
+            self._second_done = set(self._second)
+        return self._second
+
+    def _second_send(self) -> None:
+        """(The names worker.) Up to 20 second-opinion names to the hub; those it answered are remembered."""
+        items, self._title_second[:] = self._title_second[:20], self._title_second[20:]
+        self.__dict__.setdefault("_title_now", set())
+        self.__dict__.setdefault("_title_queue", [])
+        if not self._hub_translate(items):
+            for k, _ in items:
+                self._second.discard(k)  # (no hub now, or outside its hours: next time it's on the screen)
+            self._hub_tr_off = max(getattr(self, "_hub_tr_off", 0), time.monotonic() + 600)
+            return
+        self._second_done |= {k for k, _ in items}
+        try:
+            with open(self.SECOND_FILE, "w", encoding="utf-8") as f:
+                json.dump(sorted(self._second_done), f)
+        except OSError:
+            pass
 
     def _title_ask(self, key: str, shown: str, first: bool = True) -> None:
         queue = self.__dict__.setdefault("_title_queue", [])
@@ -21978,6 +22078,9 @@ class App(Adw.Application):
         out of its day's share: an hour's rest, then again."""
         got = False
         while not getattr(self, "quitting", False):
+            if self.__dict__.get("_title_second") and time.monotonic() >= getattr(self, "_hub_tr_off", 0):
+                self._second_send()
+                continue
             if not self._title_queue:
                 if got and self.win:
                     GLib.idle_add(lambda: (self.win.titles_translated(), False)[1])

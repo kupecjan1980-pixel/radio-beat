@@ -18,15 +18,23 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BATCH = 120
 EXTRA_DBS = [a for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--db"]  # load_app() resets argv
-PROMPT = """You translate the names of songs, albums and bands for a Czech radio app. The app shows them as
+PROMPT = """You translate the names of songs, albums, bands and performers for a Czech radio app. The app shows them as
 "Original (Czech)", for example "Boys Don't Cry (Kluci nepláčou)", "Wheel in the Sky (Kolo na nebi)",
-"Thundermother (Matka hromu)".
+"Thundermother (Matka hromu)", "Mean Streak (Zlá vlna)". The owner wants EVERYTHING that means something in
+English translated, also when it looks like a name, and enjoys playful literal translations.
 
 For every name in the JSON list below give its natural Czech translation, the way a Czech fan would say it.
-Leave out additions like years, "(Live)", "(Remastered)", "- Single", "(Deluxe Edition)" in the Czech.
-Give an empty string "" when a translation makes no sense: people's names (Joe Lynn Turner), names that are
-already Czech or Slovak (also without accents, like "BALADA O SPINAVEJCH FUSEKLICH"), place names, made-up
-words, and names whose Czech would just repeat them (Fenrir, Exodus, Zombie).
+- Song, album and band names: always translate the meaning, even short or odd ones (Kiss → Polibek,
+  Queen → Královna, Aerosmith → Letecký kovář, Godsmack → Boží facka).
+- A performer's one-word stage name that is an English word gets "Pan" (or "Paní" for a woman):
+  Sting → Pan Žihadlo, Meat Loaf → Pan Sekaná, Slash → Pan Sek, Seal → Pan Tuleň.
+- A person's longer name: translate every part that is an English word, first names too, keep the rest:
+  Billy Idol → Obušek Modla, Alice Cooper → Alenka Bednářová, Chuck Berry → Hoď Bobule, Cat Stevens → Kocour
+  Stevens, Bruce Springsteen → Bruce Pramenokámen.
+- Leave out additions like years, "(Live)", "(Remastered)", "- Single", "(Deluxe Edition)" in the Czech.
+Give an empty string "" ONLY when nothing in it means anything in English: a plain personal name with no
+word in it (Joe Lynn Turner), names already Czech or Slovak (also without accents, like "BALADA O SPINAVEJCH
+FUSEKLICH"), place names, and made-up words.
 
 Reply with ONLY one JSON object mapping each name exactly as given to its Czech, nothing else.
 
