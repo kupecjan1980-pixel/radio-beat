@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.11** (2026-12-05) Windows: na PC, kde GTK při kreslení přes GPU spadne hned při otevření okna (7900 XTX + Radeon v Ryzenu, ovladače dvou verzí: aplikace se jen mihla a zmizela, v záznamu nic), se to jednou vyzkouší v malém samostatném procesu a když spadne, kreslí se procesorem (cairo). Znovu se zkusí po změně ovladače grafiky nebo GTK; důvod je v záznamu
+
 - **0.49.10** (2026-12-05) Nástroj tools/refresh_facts.py: jednou projde všechny písně v historii a opraví uložené datum vydání podle 0.49.9 (tady, ve sdílené databázi i na DeskMini)
 
 - **0.49.9** (2026-12-05) Kdy písnička vyšla: když ji MusicBrainz má na albu bez data (Schelingerova „Jsem prý blázen jen“ z alba HRRR na ně, 1977), bere se rok toho alba z Deezeru, pokud je starší; a když by první vydání bylo až po smrti zpěváka, ukáže se „Nahráno nejpozději (rok smrti), vydáno až po smrti“ – vždy to dřívější datum

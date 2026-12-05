@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.10"
+APP_VERSION = "0.49.11"
 
 import collections
 import ctypes
@@ -80,6 +80,88 @@ if WIN:
         except (OSError, AttributeError):
             pass
     _kill_children_with_us()
+
+RENDER_NOTE = ""  # (what the Windows renderer check decided: logged once the log is open)
+_RENDER_PROBE = """
+import gi, sys
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk
+Gtk.init()
+w = Gtk.Window(title="Rádio Beat", default_width=160, default_height=90, decorated=False)
+w.set_child(Gtk.Label(label="Rádio Beat"))
+w.present()
+loop = GLib.MainLoop()
+GLib.timeout_add(1500, loop.quit)
+loop.run()
+sys.exit(0)
+"""
+
+
+def _win_renderer() -> None:
+    """Windows: GTK's GPU drawing (OpenGL/Vulkan) crashes on some PCs the moment the window first shows (the
+    7900 XTX PC with the Ryzen's Radeon beside it, their drivers of two versions: an access violation in GLib,
+    nothing logged, the app gone), so it's tried once in a small separate process: if that crashes, the app
+    draws with the CPU (cairo; ~2 cores at 4K on a 7950X3D). Checked again when a graphics driver or GTK
+    changes; GSK_RENDERER set by hand always wins."""
+    global RENDER_NOTE
+    import json
+    import subprocess
+    import winreg
+    drivers = []
+    try:
+        cls = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, cls) as k:
+            for i in range(64):
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                try:
+                    with winreg.OpenKey(k, sub) as s:
+                        drivers.append(f"{winreg.QueryValueEx(s, 'DriverDesc')[0]} "
+                                       f"{winreg.QueryValueEx(s, 'DriverVersion')[0]}")
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    try:
+        st = os.stat(os.path.join(os.path.dirname(sys.executable), "libgtk-4-1.dll"))
+        gtk = f"{st.st_size}-{int(st.st_mtime)}"
+    except OSError:
+        gtk = ""
+    sig = " | ".join(sorted(drivers) + [gtk])
+    path = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "radio-beat", "renderer.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = {}
+    if saved.get("sig") != sig:
+        try:
+            r = subprocess.run([sys.executable, "-X", "utf8", "-c", _RENDER_PROBE], timeout=30,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            code = r.returncode & 0xFFFFFFFF
+        except (OSError, subprocess.TimeoutExpired):
+            code = None  # (hung or couldn't start: undecided, tried again next time)
+        if code is not None:
+            saved = {"sig": sig, "renderer": "" if code == 0 else "cairo", "code": f"{code:#x}"}
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(saved, f, ensure_ascii=False, indent=1)
+            except OSError:
+                pass
+            RENDER_NOTE = ("kreslení: GPU vyzkoušeno, funguje" if code == 0 else
+                           f"kreslení: GPU (OpenGL/Vulkan) při zkoušce spadlo ({code:#x}), kreslí se procesorem "
+                           f"(cairo); znovu se zkusí po změně ovladače grafiky ({'; '.join(drivers)})")
+    if saved.get("renderer") == "cairo" and saved.get("sig") == sig:
+        os.environ["GSK_RENDERER"] = "cairo"
+        RENDER_NOTE = RENDER_NOTE or "kreslení: procesorem (cairo), GPU na tomhle PC padá"
+
+
+if WIN and not os.environ.get("GSK_RENDERER"):
+    _win_renderer()
 
 import gi
 
@@ -22897,6 +22979,8 @@ def start_log() -> None:
 
     GLib.timeout_add_seconds(3600, trim)
     print(f"--- Rádio Beat {APP_VERSION} start (pid {os.getpid()}{', ' + rev if rev else ''}, {HERE})", file=sys.stderr)
+    if RENDER_NOTE:
+        print(f"Rádio Beat: {RENDER_NOTE}", file=sys.stderr)
     layers = [os.path.join(d, "vulkan", "implicit_layer.d")
               for d in [GLib.get_user_data_dir(), *GLib.get_system_data_dirs(), "/etc"]]
     if any(glob.glob(os.path.join(d, "*LSFG*")) for d in layers):
