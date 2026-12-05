@@ -4,6 +4,8 @@
 
 ## 0.48 — Měsíc pro gauč
 
+- **0.48.4** (2026-12-05) Pozemek na Měsíci: „emeritní lékař“ místo „lékař v důchodu“
+
 - **0.48.3** (2026-12-05) Pozemek pana doktora v přehlídce Měsíce 25 s (dlouhý popis, ať se dá v klidu přečíst)
 
 - **0.48.2** (2026-12-05) Pozemek na Měsíci se jménem: MUDr. Jan Jahoda (John Strawberry); v popisu listina od Lunar Embassy Česko-Slovensko (od roku 1980) a 54 „Suverénních světů naděje“
