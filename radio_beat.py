@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.25"
+APP_VERSION = "0.49.26"
 
 import collections
 import ctypes
@@ -4658,6 +4658,7 @@ class Enhancer:
         self._say_ready()
         if then:
             GLib.idle_add(lambda: (then(), False)[1])
+        self.pc_score(measure=True)
 
     def _clean(self) -> None:
         """Damaged or half-written cache files, and work folders left by a crash."""
@@ -5279,34 +5280,62 @@ class Enhancer:
 
     CLAIM_WAIT = 45  # s: the picture on the screen waits this long for another computer making it, then asks again
     CLAIM_MOST = 300  # s: and this long at most in all
-    SPEED_FILE = os.path.join(DATA_DIR, "enhance-speed")  # megapixels a second of the full AI pass, measured here
+    SCORE_FILE = os.path.join(DATA_DIR, "pc-score.json")  # this computer's score and the parts it was measured on
 
-    def speed(self) -> float:
-        """How fast this computer enhances: megapixels of the full AI pass's result a second, as measured here
-        (a guess from the GPU until then); the hub hands the work to the fastest computer that's on."""
-        if getattr(self, "_speed", None) is None:
+    def _parts(self) -> str:
+        """What the score depends on: the CPU (name, threads) and the GPU the AI runs on. Another one (an upgrade,
+        a part taken out, a new driver naming it otherwise): measured again."""
+        return f"v2|{_cpu_name()}|{os.cpu_count()}|{self.gpu if self.ai is True else 'bez AI'}|{'soft' if self.soft else ''}"
+
+    def pc_score(self, measure: bool = False) -> float:
+        """How fast this computer enhances, one number (higher: faster): 10 000 over the seconds the enhancing
+        takes for a test picture (384×384 → 1536×1536 with Real-ESRGAN on the GPU, then sharpened on the CPU,
+        all threads). Measured once, and again only when the CPU or GPU changes; the hub gives the pictures to
+        the computer with the highest score that's on. 0: not measured yet."""
+        parts = self._parts()
+        if getattr(self, "_score", None) is None or self._score[0] != parts:
             try:
-                with open(self.SPEED_FILE) as f:
-                    self._speed = float(f.read())
-            except (OSError, ValueError):
-                self._speed = 0.0
-        if self._speed > 0:
-            return self._speed
-        if self.ai is not True or self.soft or not self.gpu:
-            return 0.01  # (no AI on a GPU: the slowest)
-        return 0.6 if DISCRETE_GPU.search(self.gpu) else 0.1
+                with open(self.SCORE_FILE) as f:
+                    got = json.load(f)
+                self._score = (got["parts"], float(got["score"])) if got.get("parts") == parts else (parts, 0.0)
+            except (OSError, ValueError, KeyError, TypeError):
+                self._score = (parts, 0.0)
+        if measure and not self._score[1] and self.ai is not None:
+            self._score = (parts, self._measure())
+            try:
+                with open(self.SCORE_FILE, "w") as f:
+                    json.dump({"parts": parts, "score": self._score[1], "at": time.strftime("%Y-%m-%d %H:%M")}, f)
+            except OSError:
+                pass
+        return self._score[1]
 
-    def _speed_seen(self, size: tuple, secs: float) -> None:
-        if secs <= 0.5:
-            return
-        mp = size[0] * size[1] / 1e6 / secs
-        old = getattr(self, "_speed", 0.0) or 0.0
-        self._speed = mp if old <= 0 else old * 0.7 + mp * 0.3
+    def _measure(self) -> float:
+        work = tempfile.mkdtemp(prefix="radio-beat-score-")
         try:
-            with open(self.SPEED_FILE, "w") as f:
-                f.write(f"{self._speed:.4f}")
-        except OSError:
-            pass
+            src, big, sharp = (os.path.join(work, n) for n in ("t.png", "o.png", "s.png"))
+            if not self._ff(["-f", "lavfi", "-i", "testsrc2=s=384x384", "-frames:v", "1"], "format=rgb24", src):
+                return 0.0
+            gpu = 60.0  # (no AI on a GPU: as if it took a minute)
+            if self.ai is True:
+                wait = time.monotonic() + 300  # (measured with nothing else being enhanced, if it comes to that)
+                while (self.jobs or self.running) and time.monotonic() < wait:
+                    time.sleep(2)
+                self._esr(src, big)  # (the first run loads the model and builds the GPU's shaders: not counted)
+                t = time.monotonic()
+                out, _ = self._esr(src, big)
+                gpu = time.monotonic() - t if out == big else 60.0
+            if not os.path.exists(big) and not self._ff(["-i", src], "scale=1536:1536", big):
+                return 0.0
+            t = time.monotonic()
+            if not self._ff(["-i", big], SHARPEN, sharp, threads=os.cpu_count() or 1):
+                return 0.0
+            cpu = time.monotonic() - t
+            score = round(10000 / (gpu + cpu))
+            print(f"enhancer: skóre počítače {score} (AI na GPU {gpu:.1f} s, zaostření na CPU {cpu:.1f} s; "
+                  f"{self._parts()})", file=sys.stderr)
+            return score
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
     def _claim(self, kind: str, job: tuple, name: str, cached: str) -> str | None:
         """Asks the hub whether another computer is making this picture (all of them play the same stream, so
@@ -5522,8 +5551,6 @@ class Enhancer:
                 return
             if full:
                 label = f"AI {full} ({self.model}) {_secs(time.monotonic() - t)} na {self._where(watch)}"
-                if self.model == ESR_MODEL and not self.shrink > 1:
-                    self._speed_seen(size, time.monotonic() - t)
             elif out:
                 shutil.copyfile(quick, up)
                 label = "(plný AI průchod selhal, zůstal ten rychlý)"
@@ -6231,10 +6258,12 @@ class CacheShare:
                 try:
                     base = self._hub_base()
                     if base:
-                        e = self.enh
-                        free = e.bg_why_not() is None if e.ai is True and not e.soft else False
-                        reply = json.loads(self._hub(base, "/radio-beat/v1/alive", self._me(free=free), timeout=10))
+                        e = self.enh  # (free for old pictures: AI on a GPU and on the mains; a game isn't asked
+                        free = e.ai is True and not e.soft and not e.on_battery()  # after: the app's closed first)
+                        reply = json.loads(self._hub(base, "/radio-beat/v1/alive", self._me(
+                            free=free, cpu=_cpu_name(), gpu=e.gpu or ""), timeout=10))
                         self.faster = reply.get("faster") or ""
+                        self.rank, self.of = int(reply.get("rank") or 0), int(reply.get("of") or 0)
                 except (OSError, ValueError, AttributeError):
                     pass
             time.sleep(self.ALIVE_EVERY)
@@ -6383,6 +6412,7 @@ class CacheShare:
         return None
 
     faster = ""  # the faster computer on the network the hub named last ("": this one is the fastest on)
+    rank = of = 0  # this computer's place in the hub's chart of computers by score, and how many are in it
     playing = staticmethod(lambda: True)  # (App: whether the radio plays here: then this computer gets the
     # pictures on the screen to make)
 
@@ -6390,7 +6420,7 @@ class CacheShare:
         """Who this computer is for the hub: its name, how fast it enhances, whether it plays and could make
         old pictures now (the hub gives the work to the fastest one that's on)."""
         e = self.enh
-        return json.dumps({"by": self.id, "speed": round(e.speed(), 4), "playing": bool(self.playing()),
+        return json.dumps({"by": self.id, "speed": e.pc_score(), "playing": bool(self.playing()),
                            "able": e.ai is True and not e.soft, **more}).encode()
 
     def claim(self, name: str, kind: str = "") -> tuple[str | None, float]:
@@ -13184,16 +13214,16 @@ def weather_now(lat: float, lon: float) -> dict:
 
 def temp_turn(now: float, hours: list) -> float | None:
     """Where the temperature is heading: from now along the next hours, the highest it rises to before it
-    falls again (or the lowest it falls to before it rises); None when it stays within half a degree."""
+    falls again (or the lowest it falls to before it rises); None when it stays within a degree."""
     way, peak = 0, now
     for t in hours:
         if not way:
-            if abs(t - now) >= 0.5:
+            if abs(t - now) > 1:
                 way, peak = (1 if t > now else -1), t
             continue
         if (t - peak) * way > 0:
             peak = t
-        elif (peak - t) * way >= 0.5:  # (turned back by half a degree: the turn was the peak)
+        elif (peak - t) * way > 1:  # (turned back by over a degree: the turn was the peak)
             break
     return peak if way else None
 
@@ -13218,11 +13248,13 @@ def weather_lines(w: dict, place: str, lat: float, lon: float) -> dict:
         big = {"kind": None, "night": True, "moon": moon, "cloud": w["code"] == 2}
     t, turn = round(w["temp"]), w.get("turn")
     # now → where it's heading (the user: −1→5 when it'll rise, 5→−1 when it'll fall; one arrow right on both
-    # systems, not ↓ and ↑); only now when it stays as it is
-    temps = f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>"
+    # systems, not ↓ and ↑)
+    # within a degree all day: the one number and ± (the user: clear to everyone, no decimals)
+    now = f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>"
     if turn is not None and round(turn) != t:  # (the arrow from another font: bigger)
-        temps += f"<span size='170%'>→</span><span foreground='{_temp_color(turn)}'>{round(turn)}</span>"
-    temps += " °C"
+        temps = now + f"<span size='170%'>→</span><span foreground='{_temp_color(turn)}'>{round(turn)}</span> °C"
+    else:  # (± first, as people write it: ±−1 °C)
+        temps = f"<span foreground='{_temp_color(w['temp'])}'>±</span>{now} °C"
     return {"sky": big, "temps": temps, "hum": f"<span foreground='#9fe2ff'>{round(w['hum'])} %</span>",
             "moon": moon, "place": place}
 
@@ -23361,7 +23393,24 @@ class App(Adw.Application):
         """The last picture enhanced: what was done, the sizes (original / enhanced); the one being enhanced now;
         the cache."""
         doing = f"Teď se vylepšuje: {self.picture_doing}" if self.picture_doing else ""
-        return "\n".join(x for x in (self.picture_text, self.picture_size, doing, self.enhancer.cache_text()) if x)
+        return "\n".join(x for x in (self.picture_text, self.picture_size, doing, self.enhancer.cache_text(),
+                                      self.score_text()) if x)
+
+    def score_text(self) -> str:
+        """This computer's score and its place in the hub's chart (the user: "PC scored 10 965 points, placed 1st
+        in the app's database")."""
+        e = self.enhancer
+        score = e.pc_score()
+        if not score:
+            return "Skóre počítače: měří se…" if e.ai is not None else ""
+        text = f"Skóre počítače: {score:,.0f} bodů".replace(",", " ")
+        rank, of = self.share.rank, self.share.of
+        if rank:
+            text += f", {rank}. místo z {of} {'počítače' if of == 1 else 'počítačů'} v databázi aplikace"
+        if self.share.faster:
+            text += f"; obrázky teď vylepšuje rychlejší {self.share.faster.rsplit('-', 1)[0]}"
+        return text + " (AI zvětšení testovacího obrázku na GPU a zaostření na CPU; měří se znovu jen po výměně " \
+                      "procesoru nebo grafické karty)"
 
     def set_share(self, on: bool) -> None:
         self.settings["share"] = on

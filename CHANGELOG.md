@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.26** (2026-12-05) Skóre počítače: každý počítač jednou změří, jak rychle vylepšuje (AI zvětšení testovacího obrázku na GPU a zaostření na CPU), a znovu jen po výměně procesoru nebo grafiky; hub vede žebříček počítačů a obrázky dává tomu s nejvyšším skóre, který je zapnutý. V poznámkách v ozubeném kole: „Skóre počítače: 10 965 bodů, 1. místo z 3 počítačů v databázi aplikace“. Hry se nehlídají (aplikace se před hrou zavře). Počasí: když se teplota celý den mění nejvýš o stupeň, ±−1 °C (jedno číslo)
+
 - **0.49.25** (2026-12-05) Počasí vlevo nahoře: teplota teď → kam míří podle hodinové předpovědi (−1→5 °C, když bude stoupat, 5→−1 °C, když bude klesat; jen teď, když se nemění). Vylepšování obrázků vždy na nejrychlejším počítači v síti: každý měří, jak rychle vylepšuje, a hlásí se hubu; pomalejší nechá obrázek rychlejšímu, který je zapnutý a hraje (staré obrázky tomu, kdo nemá jinou práci), a výsledek si stáhne. Když pomalejší začal dřív (síť), do 20 s přestane a předá ho; později už ho dokončí a rychlejší dostane další. Windows: vylepšování starých obrázků na pozadí nešlo vůbec (chyběl os.getloadavg) – teď vytížení procesoru z Windows, vytížení GPU jinými programy (hry) z čítačů výkonu a baterie notebooku
 
 - **0.49.24** (2026-12-05) Počasí vlevo nahoře: teď a pak dnešní nejnižší → nejvyšší teplota s °C (−1  −3→0 °C) místo šipek dolů a nahoru, stejně ve Windows i v Linuxu. Windows: příkazy přes rouru aplikace (okno dne, o skladbě, celá obrazovka) pro kontrolu okének na dálku

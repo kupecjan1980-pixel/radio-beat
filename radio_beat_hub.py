@@ -39,7 +39,8 @@ SHOT_MAX = 12 << 20  # bytes of a window's picture at most
 LOGS_MAX = 40  # computers' logs at most (the oldest dropped)
 LOG_ID = re.compile(r"^(?!\.)[A-Za-z0-9._-]{1,80}$")  # (no leading dot: never .. or a hidden file)
 ALIVE_FOR = 150  # s: a computer that said "on" (or asked for a picture) this recently is on
-FASTER = 1.5  # times faster: then the work is that computer's (a slower one leaves it, or stops and hands it over)
+FASTER = 1.05  # a higher score by this much: then the work is that computer's (scores stay as measured: no
+# going back and forth between two)
 TAKEOVER = 20  # s: a faster computer takes over what a slower one began only this soon after it began; later the
 # slower one finishes it (the user: let it finish, the fastest gets the next one)
 DEFER = 40  # s: a picture on the screen waits this long for a faster computer playing to ask for it, then anyone's
@@ -102,6 +103,7 @@ class Hub:
             CREATE TABLE IF NOT EXISTS namesakes (seq INTEGER UNIQUE, name TEXT PRIMARY KEY, v INTEGER,
                                                   tmdb INTEGER, people TEXT);
             CREATE TABLE IF NOT EXISTS tr_none (name TEXT PRIMARY KEY, at REAL);
+            CREATE TABLE IF NOT EXISTS computers (name TEXT PRIMARY KEY, score REAL, cpu TEXT, gpu TEXT, seen REAL);
         """)
         self.tr_lock = threading.Lock()  # one Claude at a time
         self.tr_day = (time.strftime("%Y-%m-%d"), 0)
@@ -154,9 +156,20 @@ class Hub:
 
     def _seen(self, by: str, info: dict, now: float) -> dict:
         a = self.alive.setdefault(by, {"speed": 0.0, "playing": False, "able": False, "free": False})
-        for k in ("speed", "playing", "able", "free"):
+        before = (a["speed"], a.get("cpu"), a.get("gpu"))
+        for k in ("speed", "playing", "able", "free", "cpu", "gpu"):
             if k in info:
-                a[k] = float(info[k]) if k == "speed" else bool(info[k])
+                a[k] = float(info[k]) if k == "speed" else str(info[k])[:120] if k in ("cpu", "gpu") else bool(info[k])
+        if before != (a["speed"], a.get("cpu"), a.get("gpu")) or now - a.get("saved", -1e9) > 600:
+            a["saved"] = now  # the chart of computers (kept: who's been on, how fast)
+            try:
+                with self.lock, self.db:
+                    self.db.execute("INSERT INTO computers (name, score, cpu, gpu, seen) VALUES (?, ?, ?, ?, ?) "
+                                    "ON CONFLICT(name) DO UPDATE SET score=excluded.score, cpu=COALESCE(excluded.cpu, "
+                                    "cpu), gpu=COALESCE(excluded.gpu, gpu), seen=excluded.seen",
+                                    (by, a["speed"], a.get("cpu"), a.get("gpu"), time.time()))
+            except Exception as e:
+                print(f"hub: computers: {e}", file=sys.stderr)
         a["at"] = now
         if len(self.alive) > 200:
             self.alive = {k: v for k, v in self.alive.items() if now - v["at"] < ALIVE_FOR}
@@ -174,12 +187,26 @@ class Hub:
                 best, top = who, a["speed"]
         return best
 
+    def computers(self) -> list:
+        """The chart: every computer that's been on, highest score first, and whether it's on now."""
+        now = time.monotonic()
+        with self.lock:
+            rows = self.db.execute("SELECT name, score, cpu, gpu, seen FROM computers ORDER BY score DESC").fetchall()
+        return [{"name": n, "score": sc, "cpu": c, "gpu": g, "seen": time.strftime("%Y-%m-%d %H:%M", time.localtime(t)),
+                 "on": now - self.alive.get(n, {}).get("at", -1e9) < ALIVE_FOR,
+                 "playing": bool(self.alive.get(n, {}).get("playing"))} for n, sc, c, g, t in rows]
+
     def alive_ping(self, by: str, info: dict) -> dict:
         now = time.monotonic()
         with self.claims_lock:
             self._seen(by, info, now)
-            return {"faster": self._faster(by, "bg", now),
-                    "on": sum(1 for a in self.alive.values() if now - a["at"] < ALIVE_FOR)}
+            faster = self._faster(by, "bg", now)
+            on = sum(1 for a in self.alive.values() if now - a["at"] < ALIVE_FOR)
+        mine = self.alive.get(by, {}).get("speed", 0.0)
+        with self.lock:  # its place in the chart of every computer that's been on (by score)
+            above, of = self.db.execute("SELECT SUM(score > ?), COUNT(*) FROM computers WHERE score > 0",
+                                        (mine,)).fetchone()
+        return {"faster": faster, "on": on, "rank": (above or 0) + 1 if mine > 0 else 0, "of": of or 0}
 
     def claim(self, name: str, by: str, info: dict | None = None) -> dict:
         """A computer about to make a picture asks first, so no two make the same one. state: "have" (it's here:
@@ -527,6 +554,8 @@ def serve(hub: Hub, port: int) -> None:
             p = self.path
             if p in ("/", "/radio-beat/v1/hello"):
                 return self._json(hub.stats())
+            if p.startswith("/radio-beat/v1/computers"):
+                return self._json(hub.computers())
             if p.startswith("/radio-beat/v1/list"):
                 return self._json(hub.list_files(self._since()))
             if p.startswith("/radio-beat/v1/plays"):
