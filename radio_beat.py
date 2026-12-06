@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.31"
+APP_VERSION = "0.49.32"
 
 import collections
 import ctypes
@@ -267,7 +267,7 @@ FLAC_CANDIDATES = [
 
 def load_settings() -> dict:
     try:
-        with open(SETTINGS) as f:
+        with open(SETTINGS, encoding="utf-8-sig") as f:  # (also saved by Notepad or PowerShell, with a BOM)
             return {"quality": "aac128", "volume": 80, **json.load(f)}
     except (OSError, ValueError):
         return {"quality": "aac128", "volume": 80}
@@ -23114,7 +23114,8 @@ class App(Adw.Application):
         once; recognise.py then runs there as on Linux. Returns the last step's result."""
         uv = os.path.join(self.SHAZAM_DIR, "uv", "uv.exe")
         env = dict(os.environ, UV_PYTHON_INSTALL_DIR=os.path.join(self.SHAZAM_DIR, "python"),
-                   UV_CACHE_DIR=os.path.join(self.SHAZAM_DIR, "cache"))
+                   UV_CACHE_DIR=os.path.join(self.SHAZAM_DIR, "cache"),
+                   UV_PYTHON_PREFERENCE="only-managed")  # (its own Python: not one another program brought along)
         hide = {"creationflags": 0x08000000}  # (CREATE_NO_WINDOW: no console flashing up)
         if not os.path.exists(uv):
             import zipfile
