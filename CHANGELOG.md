@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.33** (2026-12-06) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 68 nových písní, alb a kapel z historie dostalo český překlad, 19 překlad nepotřebuje
+
 - **0.49.32** (2026-12-06) Windows: rozpoznávání skladeb vyzkoušené a funkční (12s ukázka → „Sting – We'll Be Together“ za 2 s). uv teď vždy stáhne vlastní Python 3.12 a nepoužije cizí (na testovacím PC sáhl po Pythonu z SVP 4, který by s odinstalací SVP zmizel). Nastavení se načte i s BOM na začátku souboru (uložené z Poznámkového bloku nebo PowerShellu) – dřív se tiše vrátilo na výchozí.
 
 - **0.49.31** (2026-12-05) Okno dne: fotky ke svátkům – Chanuka (zapálená chanukija, 9 fotek), Advent (stromky se soby, adventní věnce, 15 fotek), Mikuláš (Mikuláš s andělem a čertem, 10 fotek); každý den jiná, stejná na všech počítačích, vylepšené AI jako ostatní fotky v okénkách, rostou a zmenšují se s textem. Počasí vlevo nahoře: teplota teď přímo na obrázku oblohy (mrak, slunce, Měsíc), vedle nejnižší a nejvyšší za 24 h v pořadí, jak přijdou, s úzkým > („0>−2 °C“ – ochladí se). Windows: rozpoznávání skladeb (shazamio) se nainstaluje přes uv do vlastního Pythonu 3.12 (Python aplikace nemá pip ani sestavení shazamio) – zatím nevyzkoušené. Akce „shot“ (snímek okna i s okénky na hub)
