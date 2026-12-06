@@ -1,6 +1,6 @@
 # Rádio Beat player (unofficial)
 
-A small Linux desktop player for the Czech station [Rádio Beat](https://www.radiobeat.cz/).
+A desktop player for Windows 10/11 and Linux for the Czech station [Rádio Beat](https://www.radiobeat.cz/).
 Not made by or affiliated with the station; it plays the public streams.
 
 - Album cover fills the window, with song, artist and album over it (looked up on Deezer, then iTunes; 1200–1920 px, sharp on a Full HD screen)
@@ -18,7 +18,17 @@ Not made by or affiliated with the station; it plays the public streams.
 - Updates from settings: Check compares with GitHub, Update installs the new version and restarts the app
 - Media keys and the desktop's player widget (MPRIS): shows as Rádio Beat with the song and cover; mpv itself stays hidden
 
-## Install
+## Download
+
+**Windows 10/11 (64-bit):** [RadioBeat-Windows-Setup.exe](https://github.com/kupecjan1980-pixel/radio-beat/releases/download/windows/RadioBeat-Windows-Setup.exe)
+— download and run it. No administrator rights needed; the app updates itself afterwards.
+
+**Linux:** one command, below.
+
+The numbered releases on GitHub are the changelog: each one is installed automatically by the app's updater.
+Their "Source code" files are GitHub's automatic archives of the code, not something to install.
+
+## Install on Linux
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kupecjan1980-pixel/radio-beat/master/get.sh | bash

@@ -160,7 +160,9 @@ def main() -> int:
     git("push", "-q")
     git("push", "-q", "origin", f"v{new}")
     subprocess.run(["gh", "release", "create", f"v{new}", "--title", f"Rádio Beat {new}", "--notes",
-                    f"Automaticky přeložené názvy: {added} nových písní, alb a kapel."], cwd=REPO, check=False)
+                    f"Automaticky přeložené názvy: {added} nových písní, alb a kapel."
+                    + open(os.path.join(REPO, "tools", "release_footer.md"), encoding="utf-8").read()],
+                   cwd=REPO, check=False)
     print(f"radio-beat-translate: released {new}")
     return 0
 

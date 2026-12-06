@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.34** (2026-12-06) GitHub: odkaz na instalátor pro Windows je vidět – v README (sekce Download), v popisu repozitáře vpravo nahoře (About, i odkaz) a pod každou novou verzí (Stáhnout: Windows / Linux; „Source code“ je jen archiv kódu). README zmiňuje Windows 10/11.
+
 - **0.49.33** (2026-12-06) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 68 nových písní, alb a kapel z historie dostalo český překlad, 19 překlad nepotřebuje
 
 - **0.49.32** (2026-12-06) Windows: rozpoznávání skladeb vyzkoušené a funkční (12s ukázka → „Sting – We'll Be Together“ za 2 s). uv teď vždy stáhne vlastní Python 3.12 a nepoužije cizí (na testovacím PC sáhl po Pythonu z SVP 4, který by s odinstalací SVP zmizel). Nastavení se načte i s BOM na začátku souboru (uložené z Poznámkového bloku nebo PowerShellu) – dřív se tiše vrátilo na výchozí.
