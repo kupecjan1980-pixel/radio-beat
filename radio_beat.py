@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.35"
+APP_VERSION = "0.49.36"
 
 import collections
 import ctypes
@@ -641,6 +641,27 @@ def remote_version(sha: str) -> str:
         return m.group(1) if m else ""
     except (OSError, ValueError):
         return ""
+
+
+def version_note() -> str:
+    """The running version's CHANGELOG.md entry as Pango markup, for the gear menu ('' if it isn't there)."""
+    try:
+        with open(os.path.join(HERE, "CHANGELOG.md"), encoding="utf-8") as f:
+            line = next((l for l in f if l.startswith(f"- **{APP_VERSION}**")), "")
+    except OSError:
+        return ""
+    m = re.match(r"- \*\*[0-9.]+\*\*\s*(?:\(([^)]*)\))?\s*(.*)", line.strip())
+    if not m or not m[2]:
+        return ""
+    when = m[1].split(",")[0].strip() if m[1] else ""
+    try:
+        when = time.strftime("%-d. %-m. %Y", time.strptime(when, "%Y-%m-%d")) if not WIN else \
+            "{d}. {m}. {y}".format(**dict(zip("ymd", map(int, when.split("-")))))
+    except (ValueError, TypeError):
+        pass
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", GLib.markup_escape_text(m[2]))
+    text = re.sub(r"`([^`]+)`", r"<tt>\1</tt>", text)
+    return f"<b>Co je nového ve verzi {APP_VERSION}</b>{' (' + when + ')' if when else ''}: {text}"
 
 
 def run_update_windows() -> str | None:
@@ -18136,6 +18157,14 @@ class Window(Adw.ApplicationWindow):
         self.update_note.add_css_class("dim-label")
         self.update_note.add_css_class("caption")
         box.append(self.update_note)
+        note = version_note()
+        if note:  # what this version changed (its CHANGELOG.md entry)
+            self.version_note = Gtk.Label(xalign=0, wrap=True, max_width_chars=1, hexpand=False,
+                                          margin_start=12, margin_end=12, margin_top=6)
+            self.version_note.set_markup(note)
+            self.version_note.add_css_class("dim-label")
+            self.version_note.add_css_class("caption")
+            box.append(self.version_note)
         # Notes at the bottom: what each picture step runs and on what.
         self.enhance_note = Gtk.Label(label=self.app.notes_text(), xalign=0, wrap=True,
                                       max_width_chars=1, hexpand=False, margin_start=12, margin_end=12)

@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.36** (2026-12-06) Nastavení (ozubené kolo): pod Aktualizací je „Co je nového ve verzi …“ – zápis běžící verze ze seznamu změn, s datem. Seznam změn (CHANGELOG.md) se teď instaluje i na Linuxu.
+
 - **0.49.35** (2026-12-06) README: nový seznam funkcí podle dnešní aplikace (přehrávání, obal a skladba, skleněná okna – hodiny se svátky, den, počasí, Měsíc a Slunce, žebříček počítačů –, sdílení mezi počítači, Windows i Linux). Vydání pro Windows se jmenuje „Rádio Beat pro Windows (Vojta / Adalbert troglodyte edition)“.
 
 - **0.49.34** (2026-12-06) GitHub: odkaz na instalátor pro Windows je vidět – v README (sekce Download), v popisu repozitáře vpravo nahoře (About, i odkaz) a pod každou novou verzí (Stáhnout: Windows / Linux; „Source code“ je jen archiv kódu). README zmiňuje Windows 10/11.
