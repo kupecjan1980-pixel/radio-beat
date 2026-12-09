@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.39"
+APP_VERSION = "0.49.40"
 
 import collections
 import ctypes
@@ -1576,6 +1576,17 @@ DIALECT_BADGES = {"NOW PLAYING": {"std": "PRÁVĚ HRAJE", "ostrava": "PRAVĚ HRA
 
 
 # The choice in the settings: "auto" mixes them as above (the default), or one of them for every text.
+# The look (the user, 2026-12-09: Linux keeps its old look by default, Windows' as an option; Windows has only its own):
+# the weather at the top left as before Windows (the temperature now, the day's lowest ↓ and highest ↑) or as on
+# Windows (the temperature now on the sky's picture, beside it the next 24 hours' range: "0>2 °C").
+STYLE_CHOICES = [("linux", "Linux (počasí: teď ↓nejnižší ↑nejvyšší)"),
+                 ("windows", "Windows (teplota na obrázku oblohy, vedle rozpětí za 24 h)")]
+
+
+def ui_style(settings: dict) -> str:
+    return "windows" if WIN else settings.get("style", "linux")
+
+
 DIALECT_CHOICES = [("auto", "Míchat (50 % spisovně, po 10 % ostatní)"), ("std", "Spisovně"),
                    ("ostrava", "Ostravsky"), ("brno", "Brněnsky"), ("hana", "Hanácky"),
                    ("morava", "Jihomoravsky"), ("praha", "Pražsky")]
@@ -13337,7 +13348,7 @@ def _temp_color(t: float) -> str:
     return "#ff6b5a"
 
 
-def weather_lines(w: dict, place: str, lat: float, lon: float) -> dict:
+def weather_lines(w: dict, place: str, lat: float, lon: float, style: str = "windows") -> dict:
     """What the weather view shows, pictures and numbers only: the sky (an emoji, or the moon drawn as it is
     there now on a clear night, a cloud over it when partly cloudy) with the temperature now on it, the next 24
     hours' range in the order it comes, the humidity (a drop of glass, then the %)."""
@@ -13347,6 +13358,13 @@ def weather_lines(w: dict, place: str, lat: float, lon: float) -> dict:
     if not w["day"] and w["code"] in (0, 1, 2):  # a clear night: the moon as it is, a cloud over it when partly
         big = {"kind": None, "night": True, "moon": moon, "cloud": w["code"] == 2}
     t = round(w["temp"])
+    if style == "linux":  # as before Windows: now, then the day's lowest and highest with arrows (no number on the sky)
+        lo, hi = round(w["min"]), round(w["max"])
+        temps = (f"<span foreground='{_temp_color(w['temp'])}'>{t}</span>  "  # (no ° or C: plainly temperatures)
+                 f"<span foreground='{_temp_color(w['min'])}'>↓{lo}</span> "
+                 f"<span foreground='{_temp_color(w['max'])}'>↑{hi}</span>")
+        return {"sky": big, "temps": temps, "hum": f"<span foreground='#9fe2ff'>{round(w['hum'])} %</span>",
+                "moon": moon, "place": place}
     # the temperature now on the sky's picture (WeatherView draws it there), beside it the next 24 hours' lowest
     # and highest in the order they come, with a plain > (the user: "−8>−2" when it'll rise, "−2>−8" when it'll
     # fall; the arrow was too wide, and "−1→0" didn't say which one was now); within a degree all day: ± and the
@@ -18051,6 +18069,9 @@ class Window(Adw.ApplicationWindow):
         self.npu_row.connect("notify::active", lambda r, _: self.app.set_npu(r.get_active()))
         group.add(self.npu_row)
         group.add(self._choice_row("Nářečí", DIALECT_CHOICES, self.app.dialect(), self.app.set_dialect))
+        if not WIN:  # (Windows has only its own look)
+            group.add(self._choice_row("Vzhled", STYLE_CHOICES, ui_style(self.app.settings),
+                                       lambda key: self.app.set_look(style=key)))
         style = Adw.SwitchRow(title="Písmo jako Beat Radio",
                               subtitle="Písma jako v logu stanice (Anton, Oswald); vypnuto: běžná"
                               if self.app.fonts_ok else "Vypnuto: chybí jeho písma (složka fonts/)",
@@ -21432,7 +21453,8 @@ class App(Adw.Application):
             print("Rádio Beat: počasí:", err, file=sys.stderr)
         if self.win:
             if w:
-                self.win.show_weather(weather_lines(w, spot[1], spot[2], spot[3]))
+                self._weather_last = (spot, w)
+                self.win.show_weather(weather_lines(w, spot[1], spot[2], spot[3], ui_style(self.settings)))
             elif not getattr(self.win.weather_view, "lines", None):
                 self.win.show_weather(None)
         return False
@@ -21442,6 +21464,10 @@ class App(Adw.Application):
         save_settings(self.settings)
         if self.win:
             self.win.apply_look()
+            last = getattr(self, "_weather_last", None)
+            if "style" in changes and last:
+                spot, w = last
+                self.win.show_weather(weather_lines(w, spot[1], spot[2], spot[3], ui_style(self.settings)))
 
     def set_tray_popup(self, on: bool):
         self.settings["tray_popup"] = on
