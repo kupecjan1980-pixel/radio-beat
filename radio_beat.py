@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.42"
+APP_VERSION = "0.49.43"
 
 import collections
 import ctypes
@@ -21108,6 +21108,12 @@ class App(Adw.Application):
         if WIN:
             threading.Thread(target=win_listen, args=(lambda: (self.show_window(), False)[1], self._pipe_act),
                              daemon=True).start()
+        if not WIN:
+            # Killed with SIGTERM (kill, systemctl, a script restarting the app) Python just died, and a Flatpak mpv
+            # outlived it: PR_SET_PDEATHSIG reaches only the bwrap wrapper, not mpv inside it, so the old stream
+            # kept playing over the new one (DeskMini, 2026-12-11). Quit properly instead, mpv included.
+            for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+                GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, lambda *_: (self.quit_all(), False)[1])
         threading.Thread(target=self._gpu_watch, daemon=True).start()
         threading.Thread(target=self._background, daemon=True).start()
         threading.Thread(target=self._names_ahead, daemon=True).start()
