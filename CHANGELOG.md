@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.42** (2026-12-11) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 38 nových písní, alb a kapel z historie dostalo český překlad, 14 překlad nepotřebuje
+
 - **0.49.41** (2026-12-10) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 38 nových písní, alb a kapel z historie dostalo český překlad, 18 překlad nepotřebuje
 
 - **0.49.40** (2026-12-09) Linux: vzhled jako dřív – počasí vlevo nahoře zase „teď ↓nejnižší ↑nejvyšší“ za den (0  ↓−3 ↑0), bez teploty na obrázku oblohy. V nastavení (ozubené kolo) nová volba **Vzhled**: Linux (výchozí) nebo Windows (teplota na obrázku oblohy, vedle rozpětí za 24 h: „0>2 °C“). Ve Windows volba není, zůstává vzhled Windows.
