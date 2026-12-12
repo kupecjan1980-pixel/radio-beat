@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.44"
+APP_VERSION = "0.49.45"
 
 import collections
 import ctypes
@@ -22655,13 +22655,16 @@ class App(Adw.Application):
             known[key] = ""
             shown = plain_title(title).strip()
             self._title_ask(key, shown.title() if shown.isupper() else shown)
-        elif ask and known.get(key) == "" and key not in self._second_asked():
+        elif ask and not known.get(key) and key not in self._second_asked():
+            # (or never asked: no DeepL key here and no common English word in it, like "Our Destiny")
             # left with no Czech by DeepL or the free service (they take "Mean Streak" for a name and give it
             # back): the hub's Claude asked once more, whatever this computer's key (the user: all translated)
             self._second_asked().add(key)
             shown = plain_title(title).strip()
             self.__dict__.setdefault("_title_second", []).append((key, shown.title() if shown.isupper() else shown))
+            self.__dict__.setdefault("_title_queue", [])
             self.__dict__.setdefault("_title_wake", threading.Event()).set()
+            self._titles_start()
         return known.get(key, "")
 
     SECOND_FILE = TITLES_GOT + ".hub-asked"
@@ -22702,6 +22705,9 @@ class App(Adw.Application):
         else:
             queue.append((key, shown))
         self.__dict__.setdefault("_title_wake", threading.Event()).set()  # (the worker at once, not after its nap)
+        self._titles_start()
+
+    def _titles_start(self) -> None:
         if not getattr(self, "_title_worker", None):
             self._title_worker = threading.Thread(target=self._titles_work, daemon=True)
             self._title_worker.start()
@@ -22747,6 +22753,15 @@ class App(Adw.Application):
         if n:
             print(f"názvy z historie: {n} k překladu (DeepL, na pozadí)", file=sys.stderr)
 
+    def _titles_rest(self, seconds: float) -> None:
+        """(The names worker.) The services are out of their share: a rest, ended at once by a new name on the
+        screen (the hub translates it whatever the services do; "Our Destiny" stayed English for five minutes of
+        a ten-minute sleep), and when the hub may be asked again for one that waits for it."""
+        if self.__dict__.get("_title_second") or self.__dict__.get("_title_now"):
+            seconds = min(seconds, max(1, getattr(self, "_hub_tr_off", 0) - time.monotonic()))
+        self._title_wake.wait(seconds)
+        self._title_wake.clear()
+
     def _titles_work(self) -> None:
         """(A thread.) The names waiting: through DeepL many at once, else one after another, slowly; the service
         out of its day's share: an hour's rest, then again."""
@@ -22786,7 +22801,7 @@ class App(Adw.Application):
                 i = next((i for i, (k, _) in enumerate(self._title_queue) if ENGLISH_HINT.search(k)), None)
                 cs = czech_sentence(g_restored(self._title_queue[i][1])).strip().rstrip(".") if i is not None else ""
                 if not cs:
-                    time.sleep(600)
+                    self._titles_rest(600)
                     continue
                 part = [self._title_queue.pop(i)]
                 for (key, shown) in part:
@@ -22809,7 +22824,7 @@ class App(Adw.Application):
                 part = self._title_queue[:1]
                 cs = czech_sentence(g_restored(part[0][1])).strip().rstrip(".")
                 if not cs:
-                    time.sleep(3600)
+                    self._titles_rest(3600)
                     continue
                 answers = [cs]
             del self._title_queue[:len(part)]

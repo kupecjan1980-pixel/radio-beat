@@ -36,9 +36,12 @@ For every name in the JSON list below give its natural Czech translation, the wa
   word first: Billy → Obušek, Jimmy → Páčidlo (Jimmy Page → Páčidlo Stránka), Bob → Splávek, Roger → Rozumím,
   Don → Obleč, Harry → Sužuj, Buddy → Kámoš.
 - Leave out additions like years, "(Live)", "(Remastered)", "- Single", "(Deluxe Edition)" in the Czech.
-Give an empty string "" ONLY when nothing in it means anything in English: a plain personal name with no
+- A name in another foreign language (German, French, Spanish...) is translated the same way (Lettres d'amour →
+  Milostné dopisy); a place or a first name on its own gets its Czech form when that differs (Holland → Holandsko,
+  Alaska → Aljaška, Genevieve → Jenovéfa).
+Give an empty string "" ONLY when nothing in it means anything in any foreign language: a plain personal name with no
 word in it (Joe Lynn Turner), names already Czech or Slovak (also without accents, like "BALADA O SPINAVEJCH
-FUSEKLICH"), place names, and made-up words.
+FUSEKLICH"), places called the same in Czech, and made-up words.
 
 Reply with ONLY one JSON object mapping each name exactly as given to its Czech, nothing else.
 
