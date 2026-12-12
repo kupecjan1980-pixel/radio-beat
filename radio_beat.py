@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.45"
+APP_VERSION = "0.49.46"
 
 import collections
 import ctypes
@@ -13777,9 +13777,61 @@ def _short(text: str, most: int) -> str:
     return cut[:end + 1] if end > most // 2 else cut.rsplit(" ", 1)[0] + "…"
 
 
-def station_parts(about: str, data: dict, place: str = "", now=None) -> list:
-    """The station box: [(heading, [(markup, photo url or '')])]: about the radio, the hosts and newsreaders,
-    then where to tune it in (its own red headline, at the very end: the user)."""
+def weekend_theme(schedule: dict) -> dict | None:
+    """The weekend's theme ("Rocková abeceda na Beatu", "Víkend bez vajec"…; another one each week): the show on
+    through the day on both Saturday and Sunday, with "end" (minutes)."""
+    sunday = {norm(x["title"]) for x in schedule.get(6) or []}
+    best = None
+    sat = schedule.get(5) or []
+    for x, y in zip(sat, sat[1:] + [{"start": 1440}]):
+        if 6 * 60 <= x["start"] < 18 * 60 and norm(x["title"]) in sunday and (
+                not best or y["start"] - x["start"] > best["end"] - best["start"]):
+            best = dict(x, end=y["start"])
+    return best
+
+
+def programme_rows(schedule: dict, host: str = "", now=None) -> list:
+    """The programme in the station box [(markup, photo url or '')]: what's on now (till when, who's in the
+    studio) and next, each with its text and photo, then the rest of the day and the weekend's themes (the
+    user: what runs now, before the hosts; each weekend has its theme)."""
+    esc = GLib.markup_escape_text
+    t = now or time.localtime()
+    cur, nxt = on_air(schedule, t)
+    if not cur:
+        return []
+    at = lambda m: f"{m // 60}:{m % 60:02d}"
+    text = lambda s: ("\n" + esc(_short(s["desc"], 260))) if s.get("desc") else ""
+    till = f" <span alpha='70%'>(do {at(nxt['start'])})</span>" if nxt and not nxt["day"] else (
+        " <span alpha='70%'>(do půlnoci)</span>" if nxt and nxt["day"] == "zítra" and nxt["start"] == 0 else "")
+    who = f"\n<span alpha='70%'>Ve studiu:</span> <b>{esc(host)}</b>" if host and norm(host) not in norm(cur["title"]) else ""
+    theme = weekend_theme(schedule)
+    label = "<span foreground='#ffcf5a'><b>Víkendové téma:</b></span> "
+    on_now = bool(theme) and t.tm_wday >= 5 and norm(cur["title"]) == norm(theme["title"])
+    over = bool(theme) and t.tm_wday == 6 and t.tm_hour * 60 + t.tm_min >= theme["end"]
+    rows = [(f"{label if on_now else ''}<b>{esc(cur['title'])}</b>{till} – <span foreground='#ff6b5a'><b>teď ve vysílání</b></span>"
+             + text(cur) + who, cur.get("img") or "")]
+    if nxt:
+        when = (nxt["day"] + " " if nxt["day"] else "") + at(nxt["start"])
+        rows.append((f"<span alpha='70%'>Potom {esc(when)}</span> <b>{esc(nxt['title'])}</b>" + text(nxt), nxt.get("img") or ""))
+    if theme and not on_now and not over:  # before "now" on the weekend's days, after it in the week
+        row = (f"{label}<b>{esc(theme['title'])}</b> <span alpha='70%'>(sobota a neděle {at(theme['start'])}–"
+               f"{at(theme['end'])})</span>" + text(theme), theme.get("img") or "")
+        rows.insert(0 if t.tm_wday >= 5 else 1, row)
+    line = lambda shows: " · ".join(f"<span alpha='70%'>{at(x['start'])}</span> {esc(x['title'])}" for x in shows)
+    mins = t.tm_hour * 60 + t.tm_min
+    later = [x for x in schedule.get(t.tm_wday) or [] if x["start"] > mins][1:]  # (the first one is "Potom")
+    if later:
+        rows.append((f"<b>Dnes ještě:</b> {line(later)}", ""))
+    for day in (5, 6):  # the weekend days still to come (the night's repeats left out)
+        shows = [x for x in schedule.get(day) or [] if x["start"] >= 6 * 60]
+        if day > t.tm_wday and shows:
+            rows.append((f"<b>{'V sobotu' if day == 5 else 'V neděli'}:</b> {line(shows)}", ""))
+    return rows
+
+
+def station_parts(about: str, data: dict, place: str = "", now=None, schedule=None, host: str = "") -> list:
+    """The station box: [(heading, [(markup, photo url or '')])]: about the radio, the programme (what's on
+    now), the hosts and newsreaders, then where to tune it in (its own red headline, at the very end: the user)."""
     esc = GLib.markup_escape_text
     t = now or time.localtime()
     parts = []
@@ -13796,6 +13848,9 @@ def station_parts(about: str, data: dict, place: str = "", now=None) -> list:
         tune.append(((line + (" · " if line and rest else "") + " · ".join(
             f"{esc(p)} {esc(m)}" for p, m in rest)), ""))
     parts.append(("Rádio Beat", intro))
+    shows = programme_rows(schedule or {}, host, t)
+    if shows:
+        parts.append(("Program", shows))
     people = data.get("people") or []
     rows = []
     for p in sorted(people, key=lambda p: (not station_on_air(p["hours"], t), station_until(p["hours"], t))):
@@ -18150,8 +18205,8 @@ class Window(Adw.ApplicationWindow):
                                  "hodinách, příštích 7 dní a výhled na měsíc po týdnech, s fotkami podle počasí a "
                                  "ročního období (vylepšenými AI) pro vybrané místo"),
                                 ("st_box", "Okno o Rádiu Beat",
-                                 "Najetím myší na logo, a samo každou hodinu v :52: o stanici, kde ji naladíte, a "
-                                 "její moderátoři a zprávaři s fotkami, kdy vysílají (kdo je právě ve vysílání) a "
+                                 "Najetím myší na logo, a samo každou hodinu v :52: o stanici, co se právě vysílá "
+                                 "a co bude potom, kde ji naladíte, a její moderátoři a zprávaři s fotkami, kdy vysílají (kdo je právě ve vysílání) a "
                                  "jejich vlastní odpovědi z webu rádia")):
             row = Adw.SwitchRow(title=title, subtitle=sub, subtitle_lines=0)
             row.set_active(self.app.settings.get(key, True))
@@ -21397,17 +21452,19 @@ class App(Adw.Application):
     def station_tick(self) -> None:
         """The station box: its people from radiobeat.cz (kept a week), worked out anew every 10 minutes (who's on
         air now)."""
-        key = (int(time.time() // 600), bool(self.station_about))
+        cur, _ = on_air(self.schedule, time.localtime())
+        key = (int(time.time() // 600), bool(self.station_about), cur and (cur["title"], cur["desc"]), self.host)
         if not self.settings.get("st_box", True) or key == getattr(self, "_st_key", None) or getattr(
                 self, "_st_busy", False):
             return
         self._st_busy = True
+        schedule, host = self.schedule, self.host or ""
         about, place = self.station_about, weather_spot(self.settings.get("weather_place", "oprechtice"))[1]
 
         def work():
             parts = None
             try:
-                parts = station_parts(about, station_people(), place)
+                parts = station_parts(about, station_people(), place, schedule=schedule, host=host)
             except Exception as e:
                 print("Rádio Beat: o stanici:", repr(e), file=sys.stderr)
             GLib.idle_add(done, parts)
@@ -22405,6 +22462,7 @@ class App(Adw.Application):
                                                                  name_about(h, HOST_WORDS, ("cs", "en"))),
                              daemon=True).start()
         self._show_pic()
+        self.station_tick()  # (the station box's programme: at once, not at its next turn)
         self.update()
         return False
 
