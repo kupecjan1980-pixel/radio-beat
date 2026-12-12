@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.46"
+APP_VERSION = "0.49.47"
 
 import collections
 import ctypes
@@ -13791,9 +13791,8 @@ def weekend_theme(schedule: dict) -> dict | None:
 
 
 def programme_rows(schedule: dict, host: str = "", now=None) -> list:
-    """The programme in the station box [(markup, photo url or '')]: what's on now (till when, who's in the
-    studio) and next, each with its text and photo, then the rest of the day and the weekend's themes (the
-    user: what runs now, before the hosts; each weekend has its theme)."""
+    """The station box's programme [(markup, photo url or '')]: the weekend's theme and what's on now, nothing
+    more (the user: the detailed programme is in the 'i' menu)."""
     esc = GLib.markup_escape_text
     t = now or time.localtime()
     cur, nxt = on_air(schedule, t)
@@ -13808,65 +13807,48 @@ def programme_rows(schedule: dict, host: str = "", now=None) -> list:
     label = "<span foreground='#ffcf5a'><b>Víkendové téma:</b></span> "
     on_now = bool(theme) and t.tm_wday >= 5 and norm(cur["title"]) == norm(theme["title"])
     over = bool(theme) and t.tm_wday == 6 and t.tm_hour * 60 + t.tm_min >= theme["end"]
-    rows = [(f"{label if on_now else ''}<b>{esc(cur['title'])}</b>{till} – <span foreground='#ff6b5a'><b>teď ve vysílání</b></span>"
-             + text(cur) + who, cur.get("img") or "")]
-    if nxt:
-        when = (nxt["day"] + " " if nxt["day"] else "") + at(nxt["start"])
-        rows.append((f"<span alpha='70%'>Potom {esc(when)}</span> <b>{esc(nxt['title'])}</b>" + text(nxt), nxt.get("img") or ""))
-    if theme and not on_now and not over:  # before "now" on the weekend's days, after it in the week
-        row = (f"{label}<b>{esc(theme['title'])}</b> <span alpha='70%'>(sobota a neděle {at(theme['start'])}–"
-               f"{at(theme['end'])})</span>" + text(theme), theme.get("img") or "")
-        rows.insert(0 if t.tm_wday >= 5 else 1, row)
-    line = lambda shows: " · ".join(f"<span alpha='70%'>{at(x['start'])}</span> {esc(x['title'])}" for x in shows)
-    mins = t.tm_hour * 60 + t.tm_min
-    later = [x for x in schedule.get(t.tm_wday) or [] if x["start"] > mins][1:]  # (the first one is "Potom")
-    if later:
-        rows.append((f"<b>Dnes ještě:</b> {line(later)}", ""))
-    for day in (5, 6):  # the weekend days still to come (the night's repeats left out)
-        shows = [x for x in schedule.get(day) or [] if x["start"] >= 6 * 60]
-        if day > t.tm_wday and shows:
-            rows.append((f"<b>{'V sobotu' if day == 5 else 'V neděli'}:</b> {line(shows)}", ""))
+    rows = [(f"{label if on_now else ''}<b>{esc(cur['title'])}</b>{till} – <span foreground='#ff6b5a'><b>teď ve "
+             "vysílání</b></span>" + text(cur) + who, cur.get("img") or "")]
+    if theme and not on_now and not over:
+        rows.append((f"{label}<b>{esc(theme['title'])}</b> <span alpha='70%'>(sobota a neděle {at(theme['start'])}–"
+                     f"{at(theme['end'])})</span>" + text(theme), theme.get("img") or ""))
     return rows
 
 
-def station_parts(about: str, data: dict, place: str = "", now=None, schedule=None, host: str = "") -> list:
-    """The station box: [(heading, [(markup, photo url or '')])]: about the radio, the programme (what's on
-    now), the hosts and newsreaders, then where to tune it in (its own red headline, at the very end: the user)."""
+def people_on_air(people: list, schedule: dict, host: str = "", now=None) -> list:
+    """Who's on air now: whoever the programme or the homepage names (the people page's hours lag behind it),
+    and the newsreaders by their hours; nobody named: the hosts by their hours too."""
+    t = now or time.localtime()
+    cur, _ = on_air(schedule, t)
+    said = _fold(" ".join((host or "", cur["title"], cur["desc"]) if cur else (host or "",)))
+    repeat = bool(cur) and "repriz" in said
+
+    def named(p):
+        name = _fold(re.sub(r'["„“]', " ", p["name"]).split()[-1])
+        return not repeat and re.search(r"\b" + re.escape(name if len(name) < 5 else name[:-1]), said) is not None
+    news = lambda p: "zpravar" in _fold(p.get("role") or "")
+    hosts = [p for p in people if not news(p) and named(p)] or [
+        p for p in people if not news(p) and not repeat and station_on_air(p["hours"], t)]
+    return hosts + [p for p in people if news(p) and p not in hosts and station_on_air(p["hours"], t)]
+
+
+def station_parts(data: dict, schedule: dict, host: str = "", now=None) -> list:
+    """The station box: [(heading, [(markup, photo url or '')])]: what's on now with the weekend's theme, then
+    who's on air now, and only that (the user)."""
     esc = GLib.markup_escape_text
     t = now or time.localtime()
-    parts = []
-    intro = [(esc(about) if about else "<b>Rádio Beat</b> – classic rock, od šedesátých let po dnešek.", "")]
-    freq = data.get("freq") or []
-    tune = []
-    if freq:
-        words = {_fold(w) for w in re.findall(r"\w{4,}", place)}
-        near = [f for f in freq if words & {_fold(w) for w in re.findall(r"\w{4,}", f[0])}]
-        near += [f for f in freq if f not in near and re.search(r"ostrava|opava|nový jičín|frýdek|bruntál|praha",
-                                                                  f[0], re.I)]
-        rest = [f for f in freq if f not in near]
-        line = " · ".join(f"<b>{esc(p)}</b> {esc(m)} FM" for p, m in near[:6])
-        tune.append(((line + (" · " if line and rest else "") + " · ".join(
-            f"{esc(p)} {esc(m)}" for p, m in rest)), ""))
-    parts.append(("Rádio Beat", intro))
-    shows = programme_rows(schedule or {}, host, t)
-    if shows:
-        parts.append(("Program", shows))
-    people = data.get("people") or []
     rows = []
-    for p in sorted(people, key=lambda p: (not station_on_air(p["hours"], t), station_until(p["hours"], t))):
+    live = people_on_air(data.get("people") or [], schedule, host, t)
+    for p in live:
         head = f"<b>{esc(p['name'])}</b>"
-        bits = [b for b in (p.get("role"), p.get("hours")) if b]
+        bits = [b for b in (p.get("role"), station_on_air(p["hours"], t) and p["hours"]) if b]  # (hours out of date: left out)
         if bits:
             head += f" <span alpha='70%'>({esc(', '.join(bits))})</span>"
-        if station_on_air(p["hours"], t):
-            head += " – <span foreground='#ff6b5a'><b>teď ve vysílání</b></span>"
         lines = [head] + [f"<i>{esc(q)}</i> {esc(_short(a, 260))}" for q, a in p.get("qa", [])[:3]]
         rows.append(("\n".join(lines), p.get("photo") or ""))
-    if rows:
-        parts.append(("Moderátoři a zprávaři", rows))
-    if tune:
-        parts.append(("Naladíte nás", tune))
-    return parts
+    known = any(_fold(p["name"].split()[-1]) in _fold(host) for p in live) if host else False
+    shows = programme_rows(schedule, "" if known else host, t)  # (their name isn't said twice)
+    return [x for x in (("Teď na Beatu", shows), ("Ve vysílání", rows)) if x[1]]
 
 
 class WeatherView(Gtk.Widget):
@@ -18205,8 +18187,8 @@ class Window(Adw.ApplicationWindow):
                                  "hodinách, příštích 7 dní a výhled na měsíc po týdnech, s fotkami podle počasí a "
                                  "ročního období (vylepšenými AI) pro vybrané místo"),
                                 ("st_box", "Okno o Rádiu Beat",
-                                 "Najetím myší na logo, a samo každou hodinu v :52: o stanici, co se právě vysílá "
-                                 "a co bude potom, kde ji naladíte, a její moderátoři a zprávaři s fotkami, kdy vysílají (kdo je právě ve vysílání) a "
+                                 "Najetím myší na logo, a samo každou hodinu v :52: co se právě vysílá, "
+                                 "víkendové téma a kdo je právě ve vysílání, s fotkami a "
                                  "jejich vlastní odpovědi z webu rádia")):
             row = Adw.SwitchRow(title=title, subtitle=sub, subtitle_lines=0)
             row.set_active(self.app.settings.get(key, True))
@@ -21043,7 +21025,6 @@ class App(Adw.Application):
         self._art_busy = False
         self.host_info: dict[str, str] = {}  # every host seen -> what Wikipedia says (Czech)
         self._last_lead = ""
-        self.station_about = ""
         self.wx_parts, self.st_parts = [], []  # the weather's box and the station's (weather_parts, station_parts)
         self.band_about = self.host_about = ""  # 'Did you know?' about the artist, about who's on air
         self.cover_tex = None
@@ -21205,9 +21186,6 @@ class App(Adw.Application):
         GLib.idle_add(lambda: (self._enhance("logo"), False)[1])  # enhanced before: from the cache at once
         if self.settings.get("recognise", False):
             self.set_recognise(True)
-        threading.Thread(target=lambda: GLib.idle_add(setattr, self, "station_about",
-                                                      name_about("Rádio Beat", HOST_WORDS + MUSIC_WORDS, ("cs", "en"))),
-                         daemon=True).start()
         threading.Thread(target=self._load_past, daemon=True).start()
         threading.Thread(target=self._install_upscaler, daemon=True).start()
         if self.card_on():
@@ -21453,18 +21431,17 @@ class App(Adw.Application):
         """The station box: its people from radiobeat.cz (kept a week), worked out anew every 10 minutes (who's on
         air now)."""
         cur, _ = on_air(self.schedule, time.localtime())
-        key = (int(time.time() // 600), bool(self.station_about), cur and (cur["title"], cur["desc"]), self.host)
+        key = (int(time.time() // 600), cur and (cur["title"], cur["desc"]), self.host)
         if not self.settings.get("st_box", True) or key == getattr(self, "_st_key", None) or getattr(
                 self, "_st_busy", False):
             return
         self._st_busy = True
         schedule, host = self.schedule, self.host or ""
-        about, place = self.station_about, weather_spot(self.settings.get("weather_place", "oprechtice"))[1]
 
         def work():
             parts = None
             try:
-                parts = station_parts(about, station_people(), place, schedule=schedule, host=host)
+                parts = station_parts(station_people(), schedule, host)
             except Exception as e:
                 print("Rádio Beat: o stanici:", repr(e), file=sys.stderr)
             GLib.idle_add(done, parts)

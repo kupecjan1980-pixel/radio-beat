@@ -4,6 +4,7 @@
 
 ## 0.49 — Windows
 
+- **0.49.47** (2026-12-12) Okno o Rádiu Beat (najetím myší na logo) ukazuje jen to hlavní: co se právě vysílá, víkendové téma a kdo je teď ve vysílání. Podrobný program (dnes, zítra, pozítří) je v nabídce „i“. Moderátor se bere podle programu stanice, ne jen podle hodin na stránce lidí
 - **0.49.46** (2026-12-12) Okno o Rádiu Beat (najetím myší na logo): před moderátory je nově **Program** – co se právě vysílá a do kdy, s popisem, fotkou a kdo je ve studiu, co bude potom, co ještě dnes a o víkendu. **Víkendové téma** (každý týden jiné, teď „Rocková abeceda na Beatu“) je tam zvlášť s popisem a obrázkem, i v týdnu předem. Aktualizuje se, jakmile začne další pořad
 - **0.49.45** (2026-12-12) Nový název na obrazovce se přeloží hned: když DeepL i bezplatná služba neměly kapacitu, překládání si dalo až 10 minut pauzu (bez klíče DeepL hodinu) a nová píseň, např. „Our Destiny (Náš osud)“, zůstala mezitím anglicky. Teď ji nový název přeruší a přeloží ho sdílený server (od 8 do 17 hodin). Bez klíče DeepL se na server posílají i názvy bez běžného anglického slova, dřív se nepřeložily vůbec. Překládají se i názvy v jiných jazycích a místa („Lettres d'amour (Milostné dopisy)“, „Holland (Holandsko)“)
 - **0.49.44** (2026-12-12) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 37 nových písní, alb a kapel z historie dostalo český překlad, 32 překlad nepotřebuje
