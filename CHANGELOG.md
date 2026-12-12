@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.44** (2026-12-12) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 37 nových písní, alb a kapel z historie dostalo český překlad, 32 překlad nepotřebuje
+
 - **0.49.43** (2026-12-11) Linux: když se aplikace ukončí signálem (SIGTERM, např. `kill` nebo restart skriptem), skončí řádně i přehrávač mpv. Dřív mpv z Flatpaku hrál dál, a po novém spuštění tak hrála dvě rádia přes sebe.
 
 - **0.49.42** (2026-12-11) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 38 nových písní, alb a kapel z historie dostalo český překlad, 14 překlad nepotřebuje
