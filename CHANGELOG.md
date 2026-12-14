@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.49** (2026-12-14) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 78 nových písní, alb a kapel z historie dostalo český překlad, 27 překlad nepotřebuje
+
 - **0.49.48** (2026-12-13) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 48 nových písní, alb a kapel z historie dostalo český překlad, 23 překlad nepotřebuje
 
 - **0.49.47** (2026-12-12) Okno o Rádiu Beat (najetím myší na logo) ukazuje jen to hlavní: co se právě vysílá, víkendové téma a kdo je teď ve vysílání. Podrobný program (dnes, zítra, pozítří) je v nabídce „i“. Moderátor se bere podle programu stanice, ne jen podle hodin na stránce lidí
