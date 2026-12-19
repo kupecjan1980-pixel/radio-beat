@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.55"
+APP_VERSION = "0.49.56"
 
 import collections
 import ctypes
@@ -10019,7 +10019,8 @@ def artist_dates(name: str) -> dict:
             ids += [x["id"] for x in found.get("search", []) if x["id"] not in ids]
         if not ids:
             return {}
-        items = get("action=wbgetentities&props=claims&ids=" + "|".join(ids[:14]))["entities"]
+        items = get("action=wbgetentities&props=claims|sitelinks&sitefilter=cswiki|enwiki&ids="
+                    + "|".join(ids[:14]))["entities"]
         for qid in ids[:14]:
             c = items.get(qid, {}).get("claims", {})
             if "P434" not in c:  # (no MusicBrainz artist: not a musician or a band)
@@ -10031,7 +10032,8 @@ def artist_dates(name: str) -> dict:
             if born:
                 out = {"born": born, "died": died, "band": not human}
                 if not human:
-                    out["members"], out["mv"] = _band_members(get, date, c), 2  # (2: up to 30, current first)
+                    links = items.get(qid, {}).get("sitelinks", {})
+                    out["members"], out["mv"] = _band_members(get, date, c, links), 3  # (3: the infobox's too)
                 return out
     except (OSError, ValueError, KeyError):
         return {"failed": True}  # (asked again another time)
@@ -10042,10 +10044,46 @@ _ROLE = re.compile(r"zpěv|kytar|bubeník|bicí|baskytar|klávesist|varhan|piani
                    r"harmonik|perkus|frontman|DJ", re.I)
 
 
-def _band_members(get, date, claims: dict) -> list:
+_INFOBOX_MEMBERS = re.compile(r"^\|\s*(současní členové|členové|dřívější členové|bývalí členové|"
+                              r"current_members|members|past_members|former_members)\s*=(.*?)(?=^\||^\}\})",
+                              re.M | re.S | re.I)
+
+
+def _infobox_members(links: dict) -> tuple:
+    """([(name, wiki title or '', left)], lang) from the band's Wikipedia infobox (Czech, else English): current
+    members then former ones. Wikidata often has only one or two (Pražský výběr: Michael Kocáb alone, so the
+    song's box ended after him); the infobox has the band as people know it. ([], "") when there's none."""
+    for lang in ("cs", "en"):
+        title = (links.get(f"{lang}wiki") or {}).get("title")
+        if not title:
+            continue
+        try:
+            text = _wiki(f"https://{lang}.wikipedia.org/w/api.php?action=parse&format=json&formatversion=2"
+                         f"&prop=wikitext&section=0&page=" + urllib.parse.quote(title))["parse"]["wikitext"]
+        except (OSError, ValueError, KeyError):
+            continue
+        out = []
+        for field, value in _INFOBOX_MEMBERS.findall(text):
+            left = bool(re.match(r"dřívější|bývalí|past|former", field, re.I))
+            value = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|<!--.*?-->|'{2,3}", "", value, flags=re.S)
+            value = re.sub(r"\{\{\s*(?:hlist|flatlist|plainlist|ubl|unbulleted list)\s*\|(.*?)\}\}",
+                           lambda m: m.group(1).replace("|", "\n"), value, flags=re.S | re.I)
+            for bit in re.split(r"<br\s*/?>|\n|\*|,|·|•", value):
+                m = re.search(r"\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]", bit)
+                name = (m.group(2) or m.group(1)) if m else re.sub(r"\{\{.*?\}\}|[\[\]{}]", "", bit)
+                name = re.sub(r"\s*\(.*?\)", "", name).strip(" –-:;")
+                if name and len(name) < 50 and not any(n == name for n, *_ in out):
+                    out.append((name, m.group(1).strip() if m else "", left))
+        if out:
+            return out[:30], lang
+    return [], ""
+
+
+def _band_members(get, date, claims: dict, links: dict | None = None) -> list:
     """A band's members from Wikidata ("has part", 30 at most): [{"name", "born", "died", "role", "left"}], the
     ones in the band now first (in the order Wikidata gives: the founders, the singer, usually first), then the
-    ones who left, then the dead; role: what they play, from their occupations."""
+    ones who left, then the dead; role: what they play, from their occupations. When Wikidata knows fewer than
+    3, the Wikipedia infobox's members too (the linked ones looked up on Wikidata, the others by name alone)."""
     parts = [(st["mainsnak"]["datavalue"]["value"]["id"], "P582" in st.get("qualifiers", {}))
              for st in claims.get("P527", []) if st.get("rank") != "deprecated"
              and st.get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id")]
@@ -10053,8 +10091,37 @@ def _band_members(get, date, claims: dict) -> list:
     for q, left in parts:
         stints[q] = stints.get(q, True) and left
     parts = list(stints.items())[:30]
+    plain = []
+    box, lang = _infobox_members(links or {}) if len(parts) < 3 else ([], "")
+    if box:
+        titles = [t for _, t, _ in box if t]
+        qids = {}
+        try:
+            for i in range(0, len(titles), 40):
+                r = _wiki(f"https://{lang}.wikipedia.org/w/api.php?action=query&format=json&formatversion=2"
+                          "&redirects=1&prop=pageprops&ppprop=wikibase_item&titles="
+                          + urllib.parse.quote("|".join(titles[i:i + 40])))["query"]
+                back = {x["to"]: x["from"] for x in r.get("redirects", []) + r.get("normalized", [])}
+                for p in r.get("pages", []):
+                    t, q = p.get("title", ""), p.get("pageprops", {}).get("wikibase_item")
+                    for _ in range(3):  # (a redirect after a normalised title: followed back to what was asked)
+                        if t in titles or t not in back:
+                            break
+                        t = back[t]
+                    if q:
+                        qids[t] = q
+        except (OSError, ValueError, KeyError):
+            pass
+        had, merged = dict(parts), {}
+        for name, t, left in box:
+            q = qids.get(t)
+            if q:
+                merged[q] = left and had.get(q, True)
+            else:
+                plain.append({"name": name, "born": "", "died": "", "role": "", "left": left})
+        parts = list({**merged, **{q: l for q, l in parts if q not in merged}}.items())[:30]
     if not parts:
-        return []
+        return plain
     try:
         ents = get("action=wbgetentities&props=labels|claims&languages=cs|en&ids="
                    + "|".join(q for q, _ in parts))["entities"]
@@ -10079,6 +10146,7 @@ def _band_members(get, date, claims: dict) -> list:
         if label:
             out.append({"name": label, "born": date(c, "P569"), "died": date(c, "P570"),
                         "role": ", ".join(roles), "left": left})
+    out += [p for p in plain if not any(norm(p["name"]) == norm(o["name"]) for o in out)]
     # the band as it is first (AC/DC: Brian Johnson was past the first 12), then who left, then who died
     return sorted(out, key=lambda m: (bool(m["died"]), bool(m["left"])))
 
@@ -17042,7 +17110,9 @@ class Pager:
             self.next = self._after(self._at, page, end) if show.anim_done() else self._at
         elif now - self._since >= self.READ:  # read (enough of it): the next showing goes on after it
             self.next = self._after(self._at, page, end)
-        if now - self._since >= hold and end > 1:
+        # the last page stays (the user: page after page till all of it is shown, not round to the top again;
+        # the next showing starts at the top)
+        if now - self._since >= hold and end > 1 and self._at < end - 1:
             self._slide = (now, adj.get_value(), self._after(self._at, page, end))
         return GLib.SOURCE_CONTINUE
 
@@ -18763,7 +18833,9 @@ class Window(Adw.ApplicationWindow):
         ok, at = self.compute_point(self.clock, Graphene.Point().init(x, y))
         if ok:
             self._anchor(self.song_pop, round(at.x), round(at.y) - 1, w, 1, place=(x, y))
-        self.song_pager.start(tuple(self._song_parts()), top=not auto)
+        # (the song itself is the key: its texts come in a bit at a time, the band's members, a translation, and
+        # each one started the box from the top again: the user saw the band's text over and over)
+        self.song_pager.start((self.app.artist_raw or "", self.app.song or ""), top=not auto)
         glass.staged()
         glass.fresh_if_changed()
         self.song_pop.popup()
@@ -21325,7 +21397,7 @@ class App(Adw.Application):
             except (OSError, ValueError):
                 App._dates = {}
         got = App._dates.get(name.lower())
-        if got is None or (got.get("band") and got.get("mv") != 2):  # (a band's members: asked once more)
+        if got is None or (got.get("band") and got.get("mv") != 3):  # (a band's members: asked once more; 3: with the infobox's)
             App._dates[name.lower()] = {}  # (asked)
             self._dates_queue.append(name)
             if not App._dates_busy:

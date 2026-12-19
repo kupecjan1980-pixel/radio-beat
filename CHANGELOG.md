@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.56** (2026-12-19) Okno o skladbě: členové skupiny i z tabulky na Wikipedii, když jich Wikidata zná málo (Pražský výběr: místo samotného Michaela Kocába všech 10). Skleněná okna listují stránku po stránce až na konec a tam zůstanou (dřív se vracela na začátek); okno o skladbě už nezačíná znovu od začátku, když se do něj dočte další text
+
 - **0.49.55** (2026-12-19) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 8 nových písní, alb a kapel z historie dostalo český překlad, 13 překlad nepotřebuje
 
 - **0.49.54** (2026-12-18) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 64 nových písní, alb a kapel z historie dostalo český překlad, 15 překlad nepotřebuje
