@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.57"
+APP_VERSION = "0.49.58"
 
 import collections
 import ctypes
@@ -3923,7 +3923,8 @@ def obrazku(n: int) -> str:
 # 80 % full, everything on it counted (the user's rule for any disk), never leaving under 2 GB free. New pictures
 # go to the home disk; when it's at its share, the least used ones move to the other disk with the most room
 # and a link stays in their place (everything else reads them through it). Only when every disk is at its share
-# do pictures go for good. USB sticks and other removable disks are never used; one folder per physical disk.
+# do pictures go for good. USB sticks and other removable disks are never used; one folder per partition (Windows'
+# ones too: the user asked), each partition by itself at most 80 % full.
 UPSCALED_SHARE = 0.8  # of a disk's whole size
 UPSCALED_MIN_FREE = 2 << 30
 SPILL_NAME = "radio-beat-cache"  # the folder on each other disk
@@ -3983,7 +3984,12 @@ def spill_dirs() -> list:
                     return ""
             real = os.path.realpath(UPSCALED_DIR)
             under = [m for m in mounts if real == m[1] or real.startswith(m[1].rstrip("/") + "/")]
-            home = disk_of(max(under, key=lambda m: len(m[1]))[0]) if under else ""
+            home_dev = max(under, key=lambda m: len(m[1]))[0] if under else ""
+            home = disk_of(home_dev)
+            try:
+                home_part = os.stat(home_dev).st_rdev
+            except OSError:
+                home = ""
             best = {}
             for dev, mnt, fs, opts in mounts:
                 if (not dev.startswith("/dev/") or "ro" in opts.split(",")
@@ -3993,15 +3999,18 @@ def spill_dirs() -> list:
                 disk = disk_of(dev)
                 try:
                     st = os.statvfs(mnt)
+                    part = os.stat(dev).st_rdev
                 except OSError:
                     continue
-                if (not home or not disk or disk == home or _removable(disk)
+                if (not home or not disk or part == home_part or _removable(disk)
                         or st.f_blocks * st.f_frsize < SPILL_MIN_DISK):
                     continue  # (the home disk not known: nothing else used, rather than a wrong one)
+                # every partition, the home disk's others too (the user: Windows' as well), each by itself at
+                # most 80 % full; a partition mounted twice (btrfs subvolumes) once
                 free = st.f_bavail * st.f_frsize
-                if disk not in best or free > best[disk][1]:
-                    best[disk] = (mnt, free)
-            for disk, (mnt, _free) in sorted(best.items()):
+                if part not in best or free > best[part][1]:
+                    best[part] = (mnt, free, disk)
+            for _part, (mnt, _free, disk) in sorted(best.items()):
                 d = os.path.join(mnt, SPILL_NAME)
                 try:
                     os.makedirs(d, exist_ok=True)
