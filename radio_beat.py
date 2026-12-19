@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.56"
+APP_VERSION = "0.49.57"
 
 import collections
 import ctypes
@@ -3918,10 +3918,119 @@ def obrazku(n: int) -> str:
     return f"{n} " + ("obrázek" if n == 1 else "obrázky" if 2 <= n <= 4 else "obrázků")
 
 
-# The cache (this computer's own disk) may take 80 % of the space it could have (the free space plus what it
-# already takes), never leaving under 2 GB free; the oldest pictures go first.
-UPSCALED_SHARE = 0.8
+# The cache (since 0.49.57) may use every disk inside the computer, not only the one with the home folder (the
+# user: the DeskMini's main disk had some 50 GB free, its two 500 GB disks nothing of ours): each disk at most
+# 80 % full, everything on it counted (the user's rule for any disk), never leaving under 2 GB free. New pictures
+# go to the home disk; when it's at its share, the least used ones move to the other disk with the most room
+# and a link stays in their place (everything else reads them through it). Only when every disk is at its share
+# do pictures go for good. USB sticks and other removable disks are never used; one folder per physical disk.
+UPSCALED_SHARE = 0.8  # of a disk's whole size
 UPSCALED_MIN_FREE = 2 << 30
+SPILL_NAME = "radio-beat-cache"  # the folder on each other disk
+SPILL_MIN_DISK = 32 << 30  # disks smaller than this (a boot or recovery partition's disk) aren't used
+
+
+def _phys_disk(dev_no: int) -> str:
+    """The physical disk (sda, nvme0n1) a device number is on, through partitions and device-mapper; ''."""
+    try:
+        p = os.path.realpath(f"/sys/dev/block/{os.major(dev_no)}:{os.minor(dev_no)}")
+        for _ in range(4):
+            if os.path.exists(os.path.join(p, "partition")):
+                p = os.path.dirname(p)
+                continue
+            slaves = os.path.join(p, "slaves")
+            if os.path.isdir(slaves) and os.listdir(slaves):
+                p = os.path.realpath(os.path.join(slaves, sorted(os.listdir(slaves))[0]))
+                continue
+            break
+        return p
+    except OSError:
+        return ""
+
+
+def _removable(disk: str) -> bool:
+    try:
+        with open(os.path.join(disk, "removable")) as f:
+            if f.read().strip() == "1":
+                return True
+    except OSError:
+        pass
+    return "/usb" in disk
+
+
+_SPILL = (0.0, [])
+
+
+def spill_dirs() -> list:
+    """[(folder, physical disk)] of the other disks the cache may use (Linux; looked again every 10 minutes)."""
+    global _SPILL
+    if time.monotonic() - _SPILL[0] < 600:
+        return _SPILL[1]
+    out = []
+    if sys.platform.startswith("linux"):
+        try:
+            os.makedirs(UPSCALED_DIR, exist_ok=True)
+            mounts = []
+            with open("/proc/self/mounts") as f:
+                for line in f:
+                    dev, mnt, fs, opts = (line.split() + ["", "", "", ""])[:4]
+                    mounts.append((dev, mnt.replace("\\040", " "), fs, opts))
+
+            def disk_of(dev):  # (by the device node: btrfs gives files a device number of its own)
+                try:
+                    return _phys_disk(os.stat(dev).st_rdev) if dev.startswith("/dev/") else ""
+                except OSError:
+                    return ""
+            real = os.path.realpath(UPSCALED_DIR)
+            under = [m for m in mounts if real == m[1] or real.startswith(m[1].rstrip("/") + "/")]
+            home = disk_of(max(under, key=lambda m: len(m[1]))[0]) if under else ""
+            best = {}
+            for dev, mnt, fs, opts in mounts:
+                if (not dev.startswith("/dev/") or "ro" in opts.split(",")
+                        or fs not in ("ext4", "btrfs", "xfs", "ntfs", "ntfs3", "fuseblk", "f2fs", "exfat")
+                        or mnt.startswith(("/boot", "/efi", "/sysroot", "/usr", "/etc", "/var/log"))):
+                    continue
+                disk = disk_of(dev)
+                try:
+                    st = os.statvfs(mnt)
+                except OSError:
+                    continue
+                if (not home or not disk or disk == home or _removable(disk)
+                        or st.f_blocks * st.f_frsize < SPILL_MIN_DISK):
+                    continue  # (the home disk not known: nothing else used, rather than a wrong one)
+                free = st.f_bavail * st.f_frsize
+                if disk not in best or free > best[disk][1]:
+                    best[disk] = (mnt, free)
+            for disk, (mnt, _free) in sorted(best.items()):
+                d = os.path.join(mnt, SPILL_NAME)
+                try:
+                    os.makedirs(d, exist_ok=True)
+                    probe = os.path.join(d, ".probe")
+                    with open(probe, "w") as f:
+                        f.write("x")
+                    os.remove(probe)
+                    out.append((d, disk))
+                except OSError:
+                    pass  # (not ours to write on)
+        except OSError:
+            pass
+    if [d for d, _ in out] != [d for d, _ in _SPILL[1]]:
+        print("Rádio Beat: mezipaměť obrázků: disky " + ", ".join([UPSCALED_DIR] + [d for d, _ in out]),
+              file=sys.stderr)
+    _SPILL = (time.monotonic(), out)
+    return out
+
+
+def _disk_room(folder: str, ours: int) -> int:
+    """Bytes the cache may have in `folder`'s disk: 80 % of the disk, less what others have there, and at
+    least 2 GB left free."""
+    try:
+        u = shutil.disk_usage(folder)
+    except OSError:
+        return ours
+    return int(max(0, min(UPSCALED_SHARE * u.total - (u.used - ours), ours + u.free - UPSCALED_MIN_FREE)))
+
+
 # Fine and wide unsharp masks, then contrast adaptive sharpening: as sharp as
 # it goes without halos or blown-up JPEG blocks (CAS alone at full strength does that).
 SHARPEN = "unsharp=3:3:1.2:3:3:0,unsharp=9:9:0.5:9:9:0,cas=strength=0.6"
@@ -4707,6 +4816,8 @@ class Enhancer:
         try:
             for f in os.listdir(UPSCALED_DIR):
                 p = os.path.join(UPSCALED_DIR, f)
+                if os.path.islink(p) and not os.path.exists(p):
+                    continue  # (on a disk that isn't there now: kept for when it's back)
                 if f.endswith(".part") or (f.endswith(".jpg") and not self._jpeg_ok(p)):
                     os.remove(p)
         except OSError:
@@ -5919,8 +6030,10 @@ class Enhancer:
                 room += (f" a při dosavadním tempu (asi {round(per_day):.0f} {what} denně) by stačilo na "
                          f"{left}")
         room = room.replace("zhruba 1 let", "zhruba rok")
+        disks = getattr(self, "cache_disks", 1)
+        share = f"nejvýš 80 % každého disku, {disks} disky" if disks > 1 else "nejvýš 80 % disku"
         return (f"Mezipaměť: {pics}; zabírají {_size(self.cache_used)} z vyhrazených "
-                f"{self.cache_allowed / 2**30:.1f} GB (80 % volného místa na disku)".replace(".", ",")
+                f"{self.cache_allowed / 2**30:.1f} GB ({share})".replace(".", ",")
                 + room.replace(".", ","))
 
     def _cache_oldest(self) -> float:
@@ -5936,38 +6049,95 @@ class Enhancer:
         self._oldest = (time.monotonic(), val)
         return val
 
+    SPILL_MOVES = 300  # pictures moved to another disk in one go at most (the rest the next time)
+
     def _trim(self) -> None:
-        """When the cache is full: the least used pictures go first (shown the fewest times), and of those the
-        one not shown for the longest."""
+        """When a disk is at its share: the least used pictures (shown the fewest times, of those the one not
+        shown for the longest) move from the home disk to another disk with room; when there's none, or on the
+        other disks, they go."""
         uses = self._uses()
+        spill = spill_dirs()
         try:
-            files = sorted((os.path.join(UPSCALED_DIR, f) for f in os.listdir(UPSCALED_DIR) if f.endswith(".jpg")),
-                           key=lambda f: (uses.get(os.path.basename(f), 0), os.path.getmtime(f)))
+            names = [f for f in os.listdir(UPSCALED_DIR) if f.endswith(".jpg")]
         except OSError:
             return
-        try:
-            free = shutil.disk_usage(UPSCALED_DIR).free
-        except OSError:
-            return
-        sizes = {f: os.path.getsize(f) for f in files if os.path.exists(f)}
-        used = sum(sizes.values())
-        allowed = min(UPSCALED_SHARE * (free + used), free + used - UPSCALED_MIN_FREE)
-        gone = False
-        self.cache_used, self.cache_allowed = used, int(max(0, allowed))
-        for f in files:  # least used first
-            if used <= allowed:
+        where, sizes = {}, {}  # name -> its folder (UPSCALED_DIR or a spill one); its size
+        dirs = [UPSCALED_DIR] + [d for d, _ in spill]
+        linked = set()
+        for n in names:
+            p = os.path.join(UPSCALED_DIR, n)
+            try:
+                size = os.stat(p).st_size  # (through a link)
+            except OSError:
+                continue  # (a link to a disk not there now: kept for when it's back)
+            real = os.path.realpath(p) if os.path.islink(p) else p
+            d = os.path.dirname(real)
+            if d not in dirs:
+                continue
+            linked.add(real)
+            where[n], sizes[n] = d, size
+        order = sorted(where, key=lambda n: (uses.get(n, 0), os.path.getmtime(os.path.join(UPSCALED_DIR, n))))
+        ours = {d: 0 for d in dirs}
+        for n, d in where.items():
+            ours[d] += sizes[n]
+        room = {d: _disk_room(d, ours[d]) for d in dirs}
+        # a spill folder's own leftovers (its link went: the picture was let go by a cleanup elsewhere)
+        for d in dirs[1:]:
+            try:
+                for e in os.scandir(d):
+                    if (e.name.endswith(".jpg") and e.path not in linked
+                            and time.time() - e.stat().st_mtime > 3600):
+                        os.remove(e.path)
+            except OSError:
+                pass
+        moved = 0
+        for n in order:  # the home disk over its share: least used out to the other disk with the most room
+            if ours[UPSCALED_DIR] <= room[UPSCALED_DIR] or moved >= self.SPILL_MOVES:
                 break
-            used -= sizes.get(f, 0)
-            self.cache_used = used
-            uses.pop(os.path.basename(f), None)
+            if where[n] != UPSCALED_DIR:
+                continue
+            to = max(dirs[1:], key=lambda d: room[d] - ours[d], default=None)
+            if to is None or room[to] - ours[to] < sizes[n]:
+                break
+            src, dst = os.path.join(UPSCALED_DIR, n), os.path.join(to, n)
+            try:
+                shutil.copyfile(src, dst + ".part")
+                os.replace(dst + ".part", dst)
+                os.symlink(dst, src + ".link")
+                os.replace(src + ".link", src)  # (the link replaces the file in one step: never missing)
+            except OSError as e:
+                print(f"Rádio Beat: mezipaměť: přesun na {to} nešel: {e}", file=sys.stderr)
+                for p in (dst + ".part", src + ".link"):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+                break
+            where[n] = to
+            ours[UPSCALED_DIR] -= sizes[n]
+            ours[to] += sizes[n]
+            moved += 1
+        if moved:
+            print(f"Rádio Beat: mezipaměť: {moved} málo používaných obrázků přesunuto na další disk", file=sys.stderr)
+        gone = False
+        for n in order:  # still over its share (no room anywhere): least used go
+            d = where[n]
+            if ours[d] <= room[d]:
+                continue
+            ours[d] -= sizes[n]
+            uses.pop(n, None)
             gone = True
             if self.on_gone:
-                self.on_gone(os.path.basename(f))
-            for p in (f, f[:-4] + ".txt"):
+                self.on_gone(n)
+            p = os.path.join(UPSCALED_DIR, n)
+            for q in ([os.path.join(d, n)] if d != UPSCALED_DIR else []) + [p, p[:-4] + ".txt"]:
                 try:
-                    os.remove(p)
+                    os.remove(q)
                 except OSError:
                     pass
+        self.cache_used = sum(ours.values())
+        self.cache_allowed = sum(room.values())
+        self.cache_disks = len(dirs)
         if gone:
             try:
                 with open(self.USES + ".tmp", "w") as f:

@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.57** (2026-12-19) Mezipaměť obrázků na všech vnitřních discích počítače (na DeskMini i oba 500GB disky): každý disk nejvýš do 80 % své kapacity (počítá se všechno, co na něm je) a vždy aspoň 2 GB volné. Nové obrázky jdou na hlavní disk, málo používané se při jeho zaplnění přesunou na disk s nejvíc místem, smaže se až tehdy, když jsou plné všechny. Flešky a vyměnitelné disky se nepoužijí, ani další oddíly hlavního disku (Windows)
+
 - **0.49.56** (2026-12-19) Okno o skladbě: členové skupiny i z tabulky na Wikipedii, když jich Wikidata zná málo (Pražský výběr: místo samotného Michaela Kocába všech 10). Skleněná okna listují stránku po stránce až na konec a tam zůstanou (dřív se vracela na začátek); okno o skladbě už nezačíná znovu od začátku, když se do něj dočte další text
 
 - **0.49.55** (2026-12-19) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 8 nových písní, alb a kapel z historie dostalo český překlad, 13 překlad nepotřebuje
