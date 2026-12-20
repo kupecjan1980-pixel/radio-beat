@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.61"
+APP_VERSION = "0.49.62"
 
 import collections
 import ctypes
@@ -4042,6 +4042,18 @@ def _disk_room(folder: str, ours: int) -> int:
 
 # Fine and wide unsharp masks, then contrast adaptive sharpening: as sharp as
 # it goes without halos or blown-up JPEG blocks (CAS alone at full strength does that).
+# Scores of known graphics cards and computers in the same test (10 000 / seconds; measured with no other work running),
+# shown under the chart for comparison. On AMD cards under Linux (RADV) a good part of the time is the shader setup
+# Real-ESRGAN does on every start, so the Radeon VII scores about like a laptop's integrated graphics here.
+REFERENCE_SCORES = (
+    ("RTX 5090 + Ryzen 9 9950X3D", 4673),
+    ("RX 7900 XTX + Ryzen 9 7950X3D", 3329),
+    ("RTX 3050", 2895),
+    ("Ryzen 7 8700G (Radeon 780M)", 1120),
+    ("Ryzen 7 5700G (Vega 8)", 1034),
+    ("Radeon VII + Xeon E5-2699A v4", 768),
+    ("Ryzen 7 PRO 7730U (Vega 8)", 763),
+)
 SHARPEN = "unsharp=3:3:1.2:3:3:0,unsharp=9:9:0.5:9:9:0,cas=strength=0.6"
 REDRAW_FROM = 1000  # px: bigger pictures go through Real-ESRGAN from half size
 DENOISE = "nlmeans=s=1.0:p=7:r=15"
@@ -24007,13 +24019,15 @@ class App(Adw.Application):
                      if of > 1 else ", jediný počítač v databázi aplikace")
         if self.share.faster:
             text += f"; obrázky teď vylepšuje rychlejší {self.share.faster.rsplit('-', 1)[0]}"
-        text += " (měří se jen jednou a znovu po výměně procesoru nebo grafické karty)"
+        text += " (přeměřuje se jednou týdně, když počítač nic jiného nedělá; platí nejlepší výsledek)"
         rows = []
         for i, c in enumerate(self.share.chart, 1):
             parts = ", ".join(_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x)
             rows.append(f"{i}. {c['name']}{' (tento)' if c.get('me') else ''}: {_thousands(c['score'])} bodů"
                         + (f" – {parts}" if parts else "") + ("" if c.get("on") else ", teď vypnutý"))
-        return text + ("\nŽebříček počítačů:\n" + "\n".join(rows) if rows else "")
+        ref = "\nPro srovnání (stejný test, 20. 12. 2026): " + ", ".join(
+            f"{name} {_thousands(pts)}" for name, pts in REFERENCE_SCORES)
+        return text + ("\nŽebříček počítačů:\n" + "\n".join(rows) if rows else "") + ref
 
     def set_share(self, on: bool) -> None:
         self.settings["share"] = on
