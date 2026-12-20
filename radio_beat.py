@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.65"
+APP_VERSION = "0.49.66"
 
 import collections
 import ctypes
@@ -4045,14 +4045,9 @@ def _disk_room(folder: str, ours: int) -> int:
 # Scores of known graphics cards and computers in the same test (10 000 / seconds; measured with no other work running),
 # shown under the chart for comparison. On AMD cards under Linux (RADV) a good part of the time is the shader setup
 # Real-ESRGAN does on every start, so the Radeon VII scores about like a laptop's integrated graphics here.
-REFERENCE_SCORES = (  # (name, score, note)
-    ("RTX 5090 + Ryzen 9 9950X3D", 4673, "Windows, 20. 12. 2026"),
-    ("RX 7900 XTX + Ryzen 9 7950X3D", 3329, "Windows, 6. 12. 2026"),
-    ("RTX 3050 (vedle RTX 5090)", 2895, "Windows, 20. 12. 2026"),
-    ("Ryzen 7 8700G – Radeon 780M (DeskMini X600)", 1120, "Bazzite, 20. 12. 2026"),
-    ("Ryzen 7 5700G – Vega 8 (DeskMini X300)", 1034, "Bazzite, 20. 12. 2026 (dřív chybně 166)"),
-    ("Radeon VII + Xeon E5-2699A v4", 2259, "Ubuntu, 20. 12. 2026 (před zrychlením startu v 0.49.63 jen 768)"),
-    ("Ryzen 7 PRO 7730U – Vega 8 (notebook)", 763, "Omarchy, 20. 12. 2026"),
+REFERENCE_SCORES = (  # (name, score, note): test v3 (since 0.49.66); the others are being measured again
+    ("RTX 3050 (vedle RTX 5090)", 2922, "Windows, 20. 12. 2026"),
+    ("Ryzen 7 PRO 7730U – Vega 8 (notebook)", 451, "Omarchy, 20. 12. 2026"),
 )
 SHARPEN = "unsharp=3:3:1.2:3:3:0,unsharp=9:9:0.5:9:9:0,cas=strength=0.6"
 REDRAW_FROM = 1000  # px: bigger pictures go through Real-ESRGAN from half size
@@ -5463,13 +5458,12 @@ class Enhancer:
     def _parts(self) -> str:
         """What the score depends on: the CPU (name, threads) and the GPU the AI runs on. Another one (an upgrade,
         a part taken out, a new driver naming it otherwise): measured again."""
-        return f"v2|{_cpu_name()}|{os.cpu_count()}|{self.gpu if self.ai is True else 'bez AI'}|{'soft' if self.soft else ''}"
+        return f"v3|{_cpu_name()}|{os.cpu_count()}|{self.gpu if self.ai is True else 'bez AI'}|{'soft' if self.soft else ''}"
 
     def pc_score(self, measure: bool = False) -> float:
-        """How fast this computer enhances, one number (higher: faster): 10 000 over the seconds the enhancing
-        takes for a test picture (384×384 → 1536×1536 with Real-ESRGAN on the GPU, then sharpened on the CPU,
-        all threads). Measured once, and again only when the CPU or GPU changes; the hub gives the pictures to
-        the computer with the highest score that's on. 0: not measured yet."""
+        """How fast this computer enhances, one number (higher: faster): see _measure. Measured again weekly (when
+        idle, keeping the best) and when the CPU, GPU or test changes; the hub gives the pictures to the computer
+        with the highest score that's on. 0: not measured yet."""
         parts = self._parts()
         if getattr(self, "_score", None) is None or self._score[0] != parts:
             at = 0.0
@@ -5516,27 +5510,39 @@ class Enhancer:
             time.sleep(30)
 
     def _measure(self) -> float:
+        """The score test (v3, 2026-12-20): Real-ESRGAN on the GPU for a small picture (384×384 → 1536×1536: mostly
+        the start, model and GPU set-up, as for each cover) and a big one (800×600 → 3200×2400: a photo, which is
+        enhanced from half size, mostly the GPU's own speed), then the big result sharpened on the CPU, all threads.
+        Score = 30 000 / seconds. (The small picture alone made strong cards look alike: an RTX 5090 2.0 s, an RTX
+        3050 3.3 s.)"""
         work = tempfile.mkdtemp(prefix="radio-beat-score-")
         try:
-            src, big, sharp = (os.path.join(work, n) for n in ("t.png", "o.png", "s.png"))
-            if not self._ff(["-f", "lavfi", "-i", "testsrc2=s=384x384", "-frames:v", "1"], "format=rgb24", src):
-                return 0.0
-            gpu = 60.0  # (no AI on a GPU: as if it took a minute)
+            small, large, out_s, out_l, sharp = (os.path.join(work, n)
+                                                  for n in ("s.png", "l.png", "os.png", "ol.png", "sh.png"))
+            for name, size in ((small, "384x384"), (large, "800x600")):
+                if not self._ff(["-f", "lavfi", "-i", f"testsrc2=s={size}", "-frames:v", "1"], "format=rgb24", name):
+                    return 0.0
+            gpu = 180.0  # (no AI on a GPU: as if it took three minutes)
             if self.ai is True:
                 wait = time.monotonic() + 300  # (measured with nothing else being enhanced, if it comes to that)
                 while (self.jobs or self.running) and time.monotonic() < wait:
                     time.sleep(2)
-                self._esr(src, big)  # (the first run loads the model and builds the GPU's shaders: not counted)
-                t = time.monotonic()
-                out, _ = self._esr(src, big)
-                gpu = time.monotonic() - t if out == big else 60.0
-            if not os.path.exists(big) and not self._ff(["-i", src], "scale=1536:1536", big):
+                self._esr(small, out_s)  # (the first run loads the model and builds the GPU's shaders: not counted)
+                gpu = 0.0
+                for src, out in ((small, out_s), (large, out_l)):
+                    t = time.monotonic()
+                    got, _ = self._esr(src, out)
+                    if got != out:
+                        gpu = 180.0
+                        break
+                    gpu += time.monotonic() - t
+            if not os.path.exists(out_l) and not self._ff(["-i", large], "scale=3200:2400", out_l):
                 return 0.0
             t = time.monotonic()
-            if not self._ff(["-i", big], SHARPEN, sharp, threads=os.cpu_count() or 1):
+            if not self._ff(["-i", out_l], SHARPEN, sharp, threads=os.cpu_count() or 1):
                 return 0.0
             cpu = time.monotonic() - t
-            score = round(10000 / (gpu + cpu))
+            score = round(30000 / (gpu + cpu))
             print(f"enhancer: skóre počítače {score} (AI na GPU {gpu:.1f} s, zaostření na CPU {cpu:.1f} s; "
                   f"{self._parts()})", file=sys.stderr)
             return score
@@ -24059,7 +24065,7 @@ class App(Adw.Application):
         ref = [(f"{i}. {name}: {_thousands(pts)} bodů", note)
                for i, (name, pts, note) in enumerate(sorted(REFERENCE_SCORES, key=lambda r: -r[1]), 1)]
         return [x for x in (("Počítače v databázi aplikace", live),
-                            ("Změřené karty a počítače (stejný test, bez jiné práce)", ref)) if x[1]]
+                            ("Změřené karty a počítače (stejný test, bez jiné práce; další se přeměřují)", ref)) if x[1]]
 
     def set_share(self, on: bool) -> None:
         self.settings["share"] = on
