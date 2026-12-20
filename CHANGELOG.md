@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.60** (2026-12-20) Robin Hood má český název „Robin Zloděj“ (přání uživatele)
+
 - **0.49.59** (2026-12-20) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 31 nových písní, alb a kapel z historie dostalo český překlad, 3 překlad nepotřebuje
 
 - **0.49.58** (2026-12-19) Mezipaměť obrázků smí i na oddíly s Windows a další oddíly hlavního disku: každý oddíl zvlášť nejvýš do 80 % své kapacity (na DeskMini teď 5 míst, dohromady asi 380 GB)
