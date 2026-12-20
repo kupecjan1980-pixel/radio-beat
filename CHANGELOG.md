@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.63** (2026-12-20) Vylepšování obrázků na vytíženém počítači s mnoha jádry startuje rychleji: vlákna Real-ESRGANu při čekání spí místo točení naprázdno (Radeon VII vedle 22jádrového Xeonu: start 2,7 s místo 11 s)
+
 - **0.49.62** (2026-12-20) Pod žebříčkem počítačů je srovnání se známými kartami a počítači ve stejném testu (RTX 5090 4 673, RX 7900 XTX 3 329, RTX 3050 2 895, Ryzen 7 8700G 1 120, Ryzen 7 5700G 1 034, Radeon VII 768, Ryzen 7 PRO 7730U 763). Text u skóre říká, že se přeměřuje jednou týdně
 
 - **0.49.61** (2026-12-20) Skóre počítače se přeměří jednou týdně, a to jen když počítač nic jiného nedělá; platí nejlepší výsledek. První měření hned po instalaci často padlo do doby, kdy systém sám aktualizoval, a silný počítač pak měl napořád nízké skóre (Ryzen 5700G 166 bodů proti 416 u 7730U)

@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.62"
+APP_VERSION = "0.49.63"
 
 import collections
 import ctypes
@@ -4654,7 +4654,11 @@ class Enhancer:
 
     def _spawn(self, cmd: list) -> subprocess.Popen:
         # ends with the app (it may be stopped by the duty cycle: it would wait for good)
+        # (OMP_WAIT_POLICY=passive: Real-ESRGAN's OpenMP threads sleep instead of spinning while they wait. On a busy
+        # many-core PC the spinning threads fought the other work for the cores: a Radeon VII next to a 22-core Xeon
+        # took 11 s to start instead of 2.7 s. On an idle PC it makes no difference.)
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                env={**os.environ, "OMP_WAIT_POLICY": os.environ.get("OMP_WAIT_POLICY", "passive")},
                                 preexec_fn=None if WIN else _killed_with_parent)
         if WIN:  # (TerminateProcess leaves exit code 1, not a negative signal: marked, told apart in _reap)
             proc.kill = lambda p=proc: (setattr(p, "rb_killed", True), subprocess.Popen.kill(p))
