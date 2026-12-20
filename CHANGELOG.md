@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.65** (2026-12-20) Radeon VII v seznamu skóre přeměřen se zrychleným startem: 2 259 bodů (předtím 768)
+
 - **0.49.64** (2026-12-20) V nastavení je rozklikávací řádek Skóre počítačů: všechny počítače z databáze aplikace a všechny změřené karty a počítače ve stejném testu, s poznámkou kdy a na čem; u obrázku zůstalo jen skóre tohoto počítače
 
 - **0.49.63** (2026-12-20) Vylepšování obrázků na vytíženém počítači s mnoha jádry startuje rychleji: vlákna Real-ESRGANu při čekání spí místo točení naprázdno (Radeon VII vedle 22jádrového Xeonu: start 2,7 s místo 11 s)

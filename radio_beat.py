@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.64"
+APP_VERSION = "0.49.65"
 
 import collections
 import ctypes
@@ -4051,7 +4051,7 @@ REFERENCE_SCORES = (  # (name, score, note)
     ("RTX 3050 (vedle RTX 5090)", 2895, "Windows, 20. 12. 2026"),
     ("Ryzen 7 8700G – Radeon 780M (DeskMini X600)", 1120, "Bazzite, 20. 12. 2026"),
     ("Ryzen 7 5700G – Vega 8 (DeskMini X300)", 1034, "Bazzite, 20. 12. 2026 (dřív chybně 166)"),
-    ("Radeon VII + Xeon E5-2699A v4", 768, "Ubuntu, 20. 12. 2026, před zrychlením startu v 0.49.63"),
+    ("Radeon VII + Xeon E5-2699A v4", 2259, "Ubuntu, 20. 12. 2026 (před zrychlením startu v 0.49.63 jen 768)"),
     ("Ryzen 7 PRO 7730U – Vega 8 (notebook)", 763, "Omarchy, 20. 12. 2026"),
 )
 SHARPEN = "unsharp=3:3:1.2:3:3:0,unsharp=9:9:0.5:9:9:0,cas=strength=0.6"
