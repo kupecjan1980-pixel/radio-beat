@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.63"
+APP_VERSION = "0.49.64"
 
 import collections
 import ctypes
@@ -4045,14 +4045,14 @@ def _disk_room(folder: str, ours: int) -> int:
 # Scores of known graphics cards and computers in the same test (10 000 / seconds; measured with no other work running),
 # shown under the chart for comparison. On AMD cards under Linux (RADV) a good part of the time is the shader setup
 # Real-ESRGAN does on every start, so the Radeon VII scores about like a laptop's integrated graphics here.
-REFERENCE_SCORES = (
-    ("RTX 5090 + Ryzen 9 9950X3D", 4673),
-    ("RX 7900 XTX + Ryzen 9 7950X3D", 3329),
-    ("RTX 3050", 2895),
-    ("Ryzen 7 8700G (Radeon 780M)", 1120),
-    ("Ryzen 7 5700G (Vega 8)", 1034),
-    ("Radeon VII + Xeon E5-2699A v4", 768),
-    ("Ryzen 7 PRO 7730U (Vega 8)", 763),
+REFERENCE_SCORES = (  # (name, score, note)
+    ("RTX 5090 + Ryzen 9 9950X3D", 4673, "Windows, 20. 12. 2026"),
+    ("RX 7900 XTX + Ryzen 9 7950X3D", 3329, "Windows, 6. 12. 2026"),
+    ("RTX 3050 (vedle RTX 5090)", 2895, "Windows, 20. 12. 2026"),
+    ("Ryzen 7 8700G – Radeon 780M (DeskMini X600)", 1120, "Bazzite, 20. 12. 2026"),
+    ("Ryzen 7 5700G – Vega 8 (DeskMini X300)", 1034, "Bazzite, 20. 12. 2026 (dřív chybně 166)"),
+    ("Radeon VII + Xeon E5-2699A v4", 768, "Ubuntu, 20. 12. 2026, před zrychlením startu v 0.49.63"),
+    ("Ryzen 7 PRO 7730U – Vega 8 (notebook)", 763, "Omarchy, 20. 12. 2026"),
 )
 SHARPEN = "unsharp=3:3:1.2:3:3:0,unsharp=9:9:0.5:9:9:0,cas=strength=0.6"
 REDRAW_FROM = 1000  # px: bigger pictures go through Real-ESRGAN from half size
@@ -18373,6 +18373,12 @@ class Window(Adw.ApplicationWindow):
             group.add(row)
         self.picture_row = Adw.ActionRow(title="Poslední vylepšený obrázek", subtitle=self.app.picture_subtitle(), subtitle_lines=0)
         group.add(self.picture_row)
+        self.score_row = Adw.ExpanderRow(title="Skóre počítačů", subtitle="Rozklikni: všechny naměřené výsledky",
+                                         subtitle_lines=0)
+        self.score_items = []
+        self.score_row.connect("notify::expanded", lambda r, _: r.get_expanded() and self.fill_scores())
+        self.fill_scores()
+        group.add(self.score_row)
         self.recognise_row = Adw.SwitchRow(title="Rozpoznávat skladby (testování)", subtitle_lines=0)
         self.recognise_row.set_active(self.app.settings.get("recognise", False))
         self.recognise_row.connect("notify::active", lambda r, _: self.app.set_recognise(r.get_active()))
@@ -18533,6 +18539,21 @@ class Window(Adw.ApplicationWindow):
         btn.add_css_class("gear-button")
         btn.connect("clicked", lambda *_: self.toggle_water(self.gear_water))
         return btn
+
+    def fill_scores(self) -> None:
+        """The 'Skóre počítačů' row's list, filled again each time it unfolds (the hub's chart changes)."""
+        for item in self.score_items:
+            self.score_row.remove(item)
+        self.score_items = []
+        for heading, rows in self.app.score_lists():
+            head = Adw.ActionRow(title=f"<b>{GLib.markup_escape_text(heading)}</b>", title_lines=0)
+            self.score_items.append(head)
+            for title, sub in rows:
+                self.score_items.append(Adw.ActionRow(title=GLib.markup_escape_text(title),
+                                                      subtitle=GLib.markup_escape_text(sub), subtitle_lines=0,
+                                                      title_lines=0))
+        for item in self.score_items:
+            self.score_row.add_row(item)
 
     def _choice_row(self, title: str, choices: list[tuple[str, str]], now: str, pick) -> Gtk.Widget:
         """A choice whose list unfolds right under the chosen one, in the panel's own glass (a drop-down would be a
@@ -24023,15 +24044,22 @@ class App(Adw.Application):
                      if of > 1 else ", jediný počítač v databázi aplikace")
         if self.share.faster:
             text += f"; obrázky teď vylepšuje rychlejší {self.share.faster.rsplit('-', 1)[0]}"
-        text += " (přeměřuje se jednou týdně, když počítač nic jiného nedělá; platí nejlepší výsledek)"
-        rows = []
+        return text + " (všechny výsledky: řádek Skóre počítačů)"
+
+    def score_lists(self) -> list[tuple[str, list[tuple[str, str]]]]:
+        """The scores for the 'Skóre počítačů' row: the computers in the app's database (live from the hub) and the
+        cards and computers measured with the same test. [(heading, [(title, subtitle)])]."""
+        live = []
         for i, c in enumerate(self.share.chart, 1):
             parts = ", ".join(_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x)
-            rows.append(f"{i}. {c['name']}{' (tento)' if c.get('me') else ''}: {_thousands(c['score'])} bodů"
-                        + (f" – {parts}" if parts else "") + ("" if c.get("on") else ", teď vypnutý"))
-        ref = "\nPro srovnání (stejný test, 20. 12. 2026): " + ", ".join(
-            f"{name} {_thousands(pts)}" for name, pts in REFERENCE_SCORES)
-        return text + ("\nŽebříček počítačů:\n" + "\n".join(rows) if rows else "") + ref
+            live.append((f"{i}. {c['name']}{' (tento)' if c.get('me') else ''}: {_thousands(c['score'])} bodů",
+                         parts + ("" if c.get("on") else (", " if parts else "") + "teď vypnutý")))
+        if not live and self.enhancer.pc_score():
+            live.append((f"Tento počítač: {_thousands(self.enhancer.pc_score())} bodů", self.enhancer._parts()))
+        ref = [(f"{i}. {name}: {_thousands(pts)} bodů", note)
+               for i, (name, pts, note) in enumerate(sorted(REFERENCE_SCORES, key=lambda r: -r[1]), 1)]
+        return [x for x in (("Počítače v databázi aplikace", live),
+                            ("Změřené karty a počítače (stejný test, bez jiné práce)", ref)) if x[1]]
 
     def set_share(self, on: bool) -> None:
         self.settings["share"] = on
