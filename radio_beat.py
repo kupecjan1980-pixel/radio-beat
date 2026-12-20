@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.60"
+APP_VERSION = "0.49.61"
 
 import collections
 import ctypes
@@ -5456,20 +5456,48 @@ class Enhancer:
         the computer with the highest score that's on. 0: not measured yet."""
         parts = self._parts()
         if getattr(self, "_score", None) is None or self._score[0] != parts:
+            at = 0.0
             try:
                 with open(self.SCORE_FILE) as f:
                     got = json.load(f)
                 self._score = (got["parts"], float(got["score"])) if got.get("parts") == parts else (parts, 0.0)
-            except (OSError, ValueError, KeyError, TypeError):
+                at = time.mktime(time.strptime(got.get("at", ""), "%Y-%m-%d %H:%M")) if got.get("parts") == parts else 0.0
+            except (OSError, ValueError, KeyError, TypeError, OverflowError):
                 self._score = (parts, 0.0)
-        if measure and not self._score[1] and self.ai is not None:
-            self._score = (parts, self._measure())
+            self._score_at = at
+        # (2026-12-20: the first measurement runs right after installing, when a fresh system is often busy with its own
+        # updates, so a strong PC got a low score for good, e.g. a Ryzen 5700G 166 against a 7730U's 416. Now measured
+        # again once a week while the computer is idle, keeping the best result.)
+        stale = time.time() - getattr(self, "_score_at", 0.0) > self.SCORE_AGAIN
+        if measure and (not self._score[1] or stale) and self.ai is not None and self._idle_enough():
+            new = self._measure()
+            best = max(new, self._score[1])
+            self._score, self._score_at = (parts, best), time.time()
+            print(f"pc score: measured {new:.0f}, kept {best:.0f}", flush=True)
             try:
                 with open(self.SCORE_FILE, "w") as f:
-                    json.dump({"parts": parts, "score": self._score[1], "at": time.strftime("%Y-%m-%d %H:%M")}, f)
+                    json.dump({"parts": parts, "score": best, "last": new, "at": time.strftime("%Y-%m-%d %H:%M")}, f)
             except OSError:
                 pass
         return self._score[1]
+
+    SCORE_AGAIN = 7 * 86400
+
+    def _idle_enough(self, wait: float = 900) -> bool:
+        """Waits (up to wait s) until the computer isn't busy with other work (load per core under 0.35), so the score
+        measures this computer, not what else it was doing. A first measurement goes on anyway after the wait."""
+        end = time.monotonic() + wait
+        cores = os.cpu_count() or 1
+        while True:
+            try:
+                load = os.getloadavg()[0] / cores
+            except (OSError, AttributeError):
+                return True  # (Windows: no load figure)
+            if load < 0.35:
+                return True
+            if time.monotonic() > end:
+                return not self._score[1]
+            time.sleep(30)
 
     def _measure(self) -> float:
         work = tempfile.mkdtemp(prefix="radio-beat-score-")

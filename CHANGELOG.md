@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.61** (2026-12-20) Skóre počítače se přeměří jednou týdně, a to jen když počítač nic jiného nedělá; platí nejlepší výsledek. První měření hned po instalaci často padlo do doby, kdy systém sám aktualizoval, a silný počítač pak měl napořád nízké skóre (Ryzen 5700G 166 bodů proti 416 u 7730U)
+
 - **0.49.60** (2026-12-20) Robin Hood má český název „Robin Zloděj“ (přání uživatele)
 
 - **0.49.59** (2026-12-20) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 31 nových písní, alb a kapel z historie dostalo český překlad, 3 překlad nepotřebuje
