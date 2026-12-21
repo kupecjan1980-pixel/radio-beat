@@ -65,7 +65,7 @@ def pick_gpu():
     names = re.findall(r"deviceName\s*=\s*(.+)", out)
     for i, n in enumerate(names):
         if a.gpu.lower() in n.lower():
-            enh.gpu_index = i
+            enh.gpu_index, enh.gpu = i, re.sub(r"\s*\(.*\)$", "", n.strip())  # (the app's test keeps it)
             log(f"enhancing on [{i}] {n.strip()}")
             return
     log(f"no Vulkan device named {a.gpu!r} among {names}")
