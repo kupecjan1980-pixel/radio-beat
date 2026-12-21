@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.68** (2026-12-21) Do srovnání přibyla TITAN V v novém testu: 2 260 bodů
+
 - **0.49.67** (2026-12-20) Do srovnání přibyl Radeon VII v novém testu: 2 353 bodů
 
 - **0.49.66** (2026-12-20) Výstižnější skóre počítače: test kromě malého obrázku zvětšuje i velký (800×600 → 3200×2400, jako fotka), takže víc rozhoduje skutečná rychlost grafiky a ne jen start; skóre = 30 000 / sekundy. Všechny počítače se přeměří; srovnávací seznam se plní novými výsledky
