@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.69** (2026-12-21) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 115 nových písní, alb a kapel z historie dostalo český překlad, 9 překlad nepotřebuje
+
 - **0.49.68** (2026-12-21) Do srovnání přibyla TITAN V v novém testu: 2 260 bodů
 
 - **0.49.67** (2026-12-20) Do srovnání přibyl Radeon VII v novém testu: 2 353 bodů
