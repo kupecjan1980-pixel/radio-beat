@@ -106,6 +106,27 @@ def make(name: str, meta: dict, data: bytes) -> bool:
     return True
 
 
+def vram_free() -> float | None:
+    """GB free on the AMD card the pictures are made on (amdgpu sysfs); None: not known (another make)."""
+    import glob
+    for d in glob.glob("/sys/class/drm/card[0-9]*/device"):
+        try:
+            with open(f"{d}/vendor") as f:
+                if f.read().strip() != "0x1002":
+                    continue
+            with open(f"{d}/mem_info_vram_total") as f:
+                total = int(f.read())
+            with open(f"{d}/mem_info_vram_used") as f:
+                used = int(f.read())
+        except (OSError, ValueError):
+            continue
+        return (total - used) / 2**30
+    return None
+
+
+VRAM_NEED = 1.5  # GB free on the card to take pictures; less (another job holds it): the apps make them
+
+
 def pictures():
     while enh.ai is None:
         time.sleep(2)
@@ -113,7 +134,18 @@ def pictures():
         log("no GPU for the AI: pictures are left to the apps")
         return
     log(f"pictures: ready on {enh.gpu}")
+    full = False
     while True:
+        free = vram_free()
+        if free is not None and free < VRAM_NEED:
+            if not full:
+                log(f"pictures: only {free:.1f} GB free on the card, left to the apps meanwhile")
+            full = True
+            time.sleep(30)  # (not asking: the hub sees this server off for pictures, the apps make their own)
+            continue
+        if full:
+            log(f"pictures: {free:.1f} GB free on the card again, taking them")
+            full = False
         try:
             r = hub("/radio-beat/v1/server/job", timeout=40)
             if r.status == 204:
