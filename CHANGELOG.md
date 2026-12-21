@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.73** (2026-12-21) Integrovaná grafika procesoru se v žebříčku ukazuje u všech počítačů, i vedle samostatné karty (např. Ryzen 9 9950X3D + Radeon Graphics + RTX 5090 + RTX 3050)
+
 - **0.49.72** (2026-12-21) I seznam změřených počítačů ve stejném tvaru: procesor + grafika + paměť, pod tím systém a datum měření
 
 - **0.49.71** (2026-12-21) Žebříček počítačů ukazuje skutečný hardware: všechny grafické karty (integrovanou podle čipu, např. Vega 8 nebo 780M, jen když jiná není), fyzickou paměť s typem a rychlostí (např. 128 GB DDR4 2400, ne to, co zbude po grafice) a systém s verzí a datem vydání

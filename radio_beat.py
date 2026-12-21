@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.72"
+APP_VERSION = "0.49.73"
 
 import collections
 import ctypes
@@ -4047,7 +4047,7 @@ def _disk_room(folder: str, ours: int) -> int:
 # shown under the chart for comparison. On AMD cards under Linux (RADV) a good part of the time is the shader setup
 # Real-ESRGAN does on every start, so the Radeon VII scores about like a laptop's integrated graphics here.
 REFERENCE_SCORES = (  # (CPU + graphics + RAM, score, system · date measured): test v3 (since 0.49.66); others are being re-measured
-    ("Ryzen 9 9950X3D + RTX 3050 (vedle RTX 5090) + 96 GB DDR5 6000", 2922, "Windows 11 25H2 · změřeno 20. 12. 2026"),
+    ("Ryzen 9 9950X3D + Radeon Graphics + RTX 3050 (vedle RTX 5090) + 96 GB DDR5 6000", 2922, "Windows 11 25H2 · změřeno 20. 12. 2026"),
     ("Xeon E5-2699A v4 + Radeon VII + 128 GB DDR4 2400", 2353, "Ubuntu 24.04.5 · změřeno 20. 12. 2026"),
     ("Xeon E5-2699A v4 + TITAN V + 128 GB DDR4 2400", 2260, "Ubuntu 24.04.5 · změřeno 21. 12. 2026"),
     ("Ryzen 7 PRO 7730U + Vega 8 + 64 GB DDR4 3200", 451, "Omarchy 4.5 · změřeno 20. 12. 2026"),
@@ -7302,8 +7302,16 @@ def _hw_summary() -> dict:
                 os_name += f" ({t.tm_mday}. {t.tm_mon}. {t.tm_year})"
     except Exception:
         pass
-    if not cards:
-        cards = [_IGPU.get(model, "") or re.sub(r"\(TM\)|Graphics|AMD ", "", igpu).strip() or "integrovaná grafika"]
+    # (user, 2026-12-21: the integrated graphics on every computer too, right after the CPU)
+    if igpu or not cards:
+        ig = re.sub(r"\(TM\)|\(R\)|^AMD |^Intel ", "", igpu).strip()
+        if not re.search(r"Radeon|Vega|UHD|Iris|HD Graphics|Arc", ig):  # chip code names: Barcelo, Raphael, Renoir
+            ig = "Radeon Graphics" if (igpu or "AMD" in cpu) else ""
+        ig = _IGPU.get(model, "") or ig
+        if ig:
+            cards.insert(0, ig)
+        elif not cards:
+            cards = ["integrovaná grafika"]
     _HW.update(gpu=" + ".join(re.sub(r"^(NVIDIA |AMD )?(GeForce )?", "", c).strip() for c in cards),
                ram=ram or f"{_ram_gb()} GB", os=os_name)
     return _HW
