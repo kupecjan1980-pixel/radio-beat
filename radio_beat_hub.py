@@ -112,6 +112,10 @@ class Hub:
             self.db.execute("ALTER TABLE computers ADD COLUMN ram INTEGER")
         except sqlite3.OperationalError:
             pass
+        try:  # and which version of the score test measured it (0.49.74)
+            self.db.execute("ALTER TABLE computers ADD COLUMN test INTEGER")
+        except sqlite3.OperationalError:
+            pass
         try:  # and the system it runs (0.49.71)
             self.db.execute("ALTER TABLE computers ADD COLUMN os TEXT")
         except sqlite3.OperationalError:
@@ -168,19 +172,26 @@ class Hub:
     def _seen(self, by: str, info: dict, now: float) -> dict:
         a = self.alive.setdefault(by, {"speed": 0.0, "playing": False, "able": False, "free": False})
         before = (a["speed"], a.get("cpu"), a.get("gpu"), a.get("ram"), a.get("os"))
-        for k in ("speed", "playing", "able", "free", "cpu", "gpu", "ram", "os"):
+        if "test" not in info and "ram" in info:  # (0.49.70-73 send ram but not test: test v3)
+            info = {**info, "test": 3}
+        for k in ("speed", "playing", "able", "free", "cpu", "gpu", "ram", "os", "test"):
             if k in info:  # ram: "64 GB DDR4 3200" (0.49.71) or GB (0.49.70)
-                a[k] = (float(info[k]) if k == "speed" else str(info[k])[:120] if k in ("cpu", "gpu", "ram", "os")
+                a[k] = (float(info[k]) if k == "speed" else int(info[k] or 0) if k == "test"
+                        else str(info[k])[:120] if k in ("cpu", "gpu", "ram", "os")
                         else bool(info[k]))
         if before != (a["speed"], a.get("cpu"), a.get("gpu"), a.get("ram"), a.get("os")) or now - a.get("saved", -1e9) > 600:
             a["saved"] = now  # the chart of computers (kept: who's been on, how fast)
             try:
                 with self.lock, self.db:
-                    self.db.execute("INSERT INTO computers (name, score, cpu, gpu, seen, ram, os) VALUES (?, ?, ?, ?, ?, ?, ?) "
-                                    "ON CONFLICT(name) DO UPDATE SET score=excluded.score, cpu=COALESCE(excluded.cpu, "
+                    # (a computer not measured yet with this test sends 0: its older score stays, with its test)
+                    self.db.execute("INSERT INTO computers (name, score, cpu, gpu, seen, ram, os, test) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                                    "ON CONFLICT(name) DO UPDATE SET test=CASE WHEN excluded.score > 0 THEN "
+                                    "COALESCE(excluded.test, test) ELSE test END, "
+                                    "score=CASE WHEN excluded.score > 0 THEN excluded.score ELSE score END, cpu=COALESCE(excluded.cpu, "
                                     "cpu), gpu=COALESCE(excluded.gpu, gpu), seen=excluded.seen, ram=COALESCE(excluded.ram, ram), "
                                     "os=COALESCE(excluded.os, os)",
-                                    (by, a["speed"], a.get("cpu"), a.get("gpu"), time.time(), a.get("ram"), a.get("os")))
+                                    (by, a["speed"], a.get("cpu"), a.get("gpu"), time.time(), a.get("ram"), a.get("os"),
+                                     a.get("test")))
             except Exception as e:
                 print(f"hub: computers: {e}", file=sys.stderr)
         a["at"] = now
@@ -204,10 +215,10 @@ class Hub:
         """The chart: every computer that's been on, highest score first, and whether it's on now."""
         now = time.monotonic()
         with self.lock:
-            rows = self.db.execute("SELECT name, score, cpu, gpu, seen, ram, os FROM computers ORDER BY score DESC").fetchall()
-        return [{"name": n, "score": sc, "cpu": c, "gpu": g, "ram": r, "os": o, "seen": time.strftime("%Y-%m-%d %H:%M", time.localtime(t)),
+            rows = self.db.execute("SELECT name, score, cpu, gpu, seen, ram, os, test FROM computers ORDER BY score DESC").fetchall()
+        return [{"name": n, "score": sc, "cpu": c, "gpu": g, "ram": r, "os": o, "test": v, "seen": time.strftime("%Y-%m-%d %H:%M", time.localtime(t)),
                  "on": now - self.alive.get(n, {}).get("at", -1e9) < ALIVE_FOR,
-                 "playing": bool(self.alive.get(n, {}).get("playing"))} for n, sc, c, g, t, r, o in rows]
+                 "playing": bool(self.alive.get(n, {}).get("playing"))} for n, sc, c, g, t, r, o, v in rows]
 
     def alive_ping(self, by: str, info: dict) -> dict:
         now = time.monotonic()
@@ -219,7 +230,7 @@ class Hub:
         with self.lock:  # its place in the chart of every computer that's been on (by score)
             above, of = self.db.execute("SELECT SUM(score > ?), COUNT(*) FROM computers WHERE score > 0",
                                         (mine,)).fetchone()
-        chart = [{"name": c["name"].rsplit("-", 1)[0], "score": c["score"], "cpu": c["cpu"], "gpu": c["gpu"], "ram": c["ram"], "os": c["os"],
+        chart = [{"name": c["name"].rsplit("-", 1)[0], "score": c["score"], "cpu": c["cpu"], "gpu": c["gpu"], "ram": c["ram"], "os": c["os"], "test": c["test"],
                   "on": c["on"], "me": c["name"] == by} for c in self.computers()[:10] if c["score"] and c["score"] > 0]
         return {"faster": faster, "on": on, "rank": (above or 0) + 1 if mine > 0 else 0, "of": of or 0,
                 "chart": chart}

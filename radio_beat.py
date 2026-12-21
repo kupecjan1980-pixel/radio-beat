@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.73"
+APP_VERSION = "0.49.74"
 
 import collections
 import ctypes
@@ -4832,7 +4832,17 @@ class Enhancer:
         self._say_ready()
         if then:
             GLib.idle_add(lambda: (then(), False)[1])
-        self.pc_score(measure=True)
+        threading.Thread(target=self._score_loop, daemon=True).start()
+
+    def _score_loop(self) -> None:
+        """Measures the score when there's none yet or it's a week old, only while the computer is idle; looks
+        again every hour."""
+        while True:
+            try:
+                self.pc_score(measure=True)
+            except Exception as ex:
+                print(f"pc score: {ex}", flush=True)
+            time.sleep(3600)
 
     def _clean(self) -> None:
         """Damaged or half-written cache files, and work folders left by a crash."""
@@ -5497,20 +5507,57 @@ class Enhancer:
     SCORE_AGAIN = 7 * 86400
 
     def _idle_enough(self, wait: float = 900) -> bool:
-        """Waits (up to wait s) until the computer isn't busy with other work (load per core under 0.35), so the score
-        measures this computer, not what else it was doing. A first measurement goes on anyway after the wait."""
+        """Waits (up to wait s) until the computer isn't busy with other work, so scores compare like with like (user,
+        2026-12-21: only measured when idle): CPU under 20 % and every GPU under 15 %, over a minute. Still busy
+        after the wait: not measured now (tried again within the hour)."""
         end = time.monotonic() + wait
-        cores = os.cpu_count() or 1
         while True:
-            try:
-                load = os.getloadavg()[0] / cores
-            except (OSError, AttributeError):
-                return True  # (Windows: no load figure)
-            if load < 0.35:
+            if all(self._cpu_busy(6) < 20 and self._gpu_busy() < 15 for _ in range(10)):
                 return True
             if time.monotonic() > end:
-                return not self._score[1]
+                return False
             time.sleep(30)
+
+    @staticmethod
+    def _cpu_busy(secs: float) -> float:
+        """The whole CPU's use, %, over secs."""
+        def times():
+            if WIN:
+                import ctypes
+                i, k, u = (ctypes.c_ulonglong() for _ in range(3))
+                ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(i), ctypes.byref(k), ctypes.byref(u))
+                return i.value, k.value + u.value  # (kernel time includes idle)
+            with open("/proc/stat") as f:
+                v = [int(x) for x in f.readline().split()[1:]]
+            return v[3] + v[4], sum(v)
+        try:
+            i0, t0 = times()
+            time.sleep(secs)
+            i1, t1 = times()
+            return 100.0 * (1 - (i1 - i0) / max(1, t1 - t0))
+        except Exception:
+            return 0.0
+
+    @staticmethod
+    def _gpu_busy() -> float:
+        """The busiest GPU's use, % (amdgpu sysfs, nvidia-smi; 0 when neither tells)."""
+        best = 0.0
+        for f in glob.glob("/sys/class/drm/card*/device/gpu_busy_percent"):
+            try:
+                with open(f) as h:
+                    best = max(best, float(h.read()))
+            except (OSError, ValueError):
+                pass
+        smi = shutil.which("nvidia-smi") or (r"C:\Windows\System32\nvidia-smi.exe" if WIN else None)
+        if smi:
+            try:
+                out = subprocess.run([smi, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+                                     capture_output=True, text=True, timeout=15,
+                                     creationflags=0x08000000 if WIN else 0).stdout
+                best = max([best] + [float(x) for x in out.split() if x.strip().isdigit()])
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+        return best
 
     def _measure(self) -> float:
         """The score test (v3, 2026-12-20): Real-ESRGAN on the GPU for a small picture (384×384 → 1536×1536: mostly
@@ -6696,7 +6743,7 @@ class CacheShare:
         """Who this computer is for the hub: its name, how fast it enhances, whether it plays and could make
         old pictures now (the hub gives the work to the fastest one that's on)."""
         e = self.enh
-        return json.dumps({"by": self.id, "speed": e.pc_score(), "playing": bool(self.playing()),
+        return json.dumps({"by": self.id, "speed": e.pc_score(), "test": 3, "playing": bool(self.playing()),
                            "able": e.ai is True and not e.soft, **more}).encode()
 
     def claim(self, name: str, kind: str = "") -> tuple[str | None, float]:
@@ -24200,7 +24247,8 @@ class App(Adw.Application):
             ram = c.get("ram")
             ram = f"{ram} GB" if isinstance(ram, (int, float)) and ram else str(ram or "")
             parts = " + ".join([_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x] + ([ram] if ram else []))
-            live.append((f"{i}. {parts or 'Počítač'}: {_thousands(c['score'])} bodů",
+            ver = f" (v{c['test']})" if c.get("test") else ""  # (scores of older tests too, marked: user 2026-12-21)
+            live.append((f"{i}. {parts or 'Počítač'}: {_thousands(c['score'])} bodů{ver}",
                          ", ".join(x for x in (c.get("os") or "", "tento počítač" if c.get("me") else "",
                                                "" if c.get("on") else "teď vypnutý") if x)))
         if not live and self.enhancer.pc_score():

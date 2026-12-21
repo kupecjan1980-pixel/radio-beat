@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.74** (2026-12-21) Žebříček ukazuje skóre všech počítačů i ze starší verze testu, s označením (v2, v3); nové měření je nahradí. Skóre se měří jen v klidu (procesor pod 20 %, každá grafika pod 15 % po celou minutu), jinak se to zkusí znovu za hodinu — aby se neporovnávala jablka s hruškami
+
 - **0.49.73** (2026-12-21) Integrovaná grafika procesoru se v žebříčku ukazuje u všech počítačů, i vedle samostatné karty (např. Ryzen 9 9950X3D + Radeon Graphics + RTX 5090 + RTX 3050)
 
 - **0.49.72** (2026-12-21) I seznam změřených počítačů ve stejném tvaru: procesor + grafika + paměť, pod tím systém a datum měření
