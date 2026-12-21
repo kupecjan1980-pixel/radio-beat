@@ -108,6 +108,10 @@ class Hub:
             CREATE TABLE IF NOT EXISTS tr_none (name TEXT PRIMARY KEY, at REAL);
             CREATE TABLE IF NOT EXISTS computers (name TEXT PRIMARY KEY, score REAL, cpu TEXT, gpu TEXT, seen REAL);
         """)
+        try:  # 21 Dec 2026: the computers' memory (GB) for the chart (CPU + GPU + RAM, no names)
+            self.db.execute("ALTER TABLE computers ADD COLUMN ram INTEGER")
+        except sqlite3.OperationalError:
+            pass
         self.tr_lock = threading.Lock()  # one Claude at a time
         self.tr_day = (time.strftime("%Y-%m-%d"), 0)
         self.used = self.db.execute("SELECT COALESCE(SUM(size), 0) FROM files").fetchone()[0]
@@ -159,18 +163,19 @@ class Hub:
 
     def _seen(self, by: str, info: dict, now: float) -> dict:
         a = self.alive.setdefault(by, {"speed": 0.0, "playing": False, "able": False, "free": False})
-        before = (a["speed"], a.get("cpu"), a.get("gpu"))
-        for k in ("speed", "playing", "able", "free", "cpu", "gpu"):
+        before = (a["speed"], a.get("cpu"), a.get("gpu"), a.get("ram"))
+        for k in ("speed", "playing", "able", "free", "cpu", "gpu", "ram"):
             if k in info:
-                a[k] = float(info[k]) if k == "speed" else str(info[k])[:120] if k in ("cpu", "gpu") else bool(info[k])
-        if before != (a["speed"], a.get("cpu"), a.get("gpu")) or now - a.get("saved", -1e9) > 600:
+                a[k] = (float(info[k]) if k == "speed" else str(info[k])[:120] if k in ("cpu", "gpu")
+                        else int(info[k] or 0) if k == "ram" else bool(info[k]))
+        if before != (a["speed"], a.get("cpu"), a.get("gpu"), a.get("ram")) or now - a.get("saved", -1e9) > 600:
             a["saved"] = now  # the chart of computers (kept: who's been on, how fast)
             try:
                 with self.lock, self.db:
-                    self.db.execute("INSERT INTO computers (name, score, cpu, gpu, seen) VALUES (?, ?, ?, ?, ?) "
+                    self.db.execute("INSERT INTO computers (name, score, cpu, gpu, seen, ram) VALUES (?, ?, ?, ?, ?, ?) "
                                     "ON CONFLICT(name) DO UPDATE SET score=excluded.score, cpu=COALESCE(excluded.cpu, "
-                                    "cpu), gpu=COALESCE(excluded.gpu, gpu), seen=excluded.seen",
-                                    (by, a["speed"], a.get("cpu"), a.get("gpu"), time.time()))
+                                    "cpu), gpu=COALESCE(excluded.gpu, gpu), seen=excluded.seen, ram=COALESCE(excluded.ram, ram)",
+                                    (by, a["speed"], a.get("cpu"), a.get("gpu"), time.time(), a.get("ram")))
             except Exception as e:
                 print(f"hub: computers: {e}", file=sys.stderr)
         a["at"] = now
@@ -194,10 +199,10 @@ class Hub:
         """The chart: every computer that's been on, highest score first, and whether it's on now."""
         now = time.monotonic()
         with self.lock:
-            rows = self.db.execute("SELECT name, score, cpu, gpu, seen FROM computers ORDER BY score DESC").fetchall()
-        return [{"name": n, "score": sc, "cpu": c, "gpu": g, "seen": time.strftime("%Y-%m-%d %H:%M", time.localtime(t)),
+            rows = self.db.execute("SELECT name, score, cpu, gpu, seen, ram FROM computers ORDER BY score DESC").fetchall()
+        return [{"name": n, "score": sc, "cpu": c, "gpu": g, "ram": r, "seen": time.strftime("%Y-%m-%d %H:%M", time.localtime(t)),
                  "on": now - self.alive.get(n, {}).get("at", -1e9) < ALIVE_FOR,
-                 "playing": bool(self.alive.get(n, {}).get("playing"))} for n, sc, c, g, t in rows]
+                 "playing": bool(self.alive.get(n, {}).get("playing"))} for n, sc, c, g, t, r in rows]
 
     def alive_ping(self, by: str, info: dict) -> dict:
         now = time.monotonic()
@@ -209,7 +214,7 @@ class Hub:
         with self.lock:  # its place in the chart of every computer that's been on (by score)
             above, of = self.db.execute("SELECT SUM(score > ?), COUNT(*) FROM computers WHERE score > 0",
                                         (mine,)).fetchone()
-        chart = [{"name": c["name"].rsplit("-", 1)[0], "score": c["score"], "cpu": c["cpu"], "gpu": c["gpu"],
+        chart = [{"name": c["name"].rsplit("-", 1)[0], "score": c["score"], "cpu": c["cpu"], "gpu": c["gpu"], "ram": c["ram"],
                   "on": c["on"], "me": c["name"] == by} for c in self.computers()[:10] if c["score"] and c["score"] > 0]
         return {"faster": faster, "on": on, "rank": (above or 0) + 1 if mine > 0 else 0, "of": of or 0,
                 "chart": chart}

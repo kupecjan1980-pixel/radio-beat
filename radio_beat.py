@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.69"
+APP_VERSION = "0.49.70"
 
 import collections
 import ctypes
@@ -6534,7 +6534,7 @@ class CacheShare:
                         e = self.enh  # (free for old pictures: AI on a GPU and on the mains; a game isn't asked
                         free = e.ai is True and not e.soft and not e.on_battery()  # after: the app's closed first)
                         reply = json.loads(self._hub(base, "/radio-beat/v1/alive", self._me(
-                            free=free, cpu=_cpu_name(), gpu=e.gpu or ""), timeout=10))
+                            free=free, cpu=_cpu_name(), gpu=e.gpu or "", ram=_ram_gb()), timeout=10))
                         self.faster = reply.get("faster") or ""
                         self.rank, self.of = int(reply.get("rank") or 0), int(reply.get("of") or 0)
                         self.chart = reply.get("chart") or []
@@ -7178,6 +7178,23 @@ def _z(n: int) -> str:
     """'z' or 'ze' before a number, as it's said: ze 3 (tří), z 5 (pěti), ze 7 (sedmi)…"""
     said = n if n < 20 else n // 10 * 10 if n < 100 else 100 if n < 1000 else 1000
     return "ze" if said in (2, 3, 4, 6, 7, 12, 13, 14, 16, 17, 20, 30, 40, 60, 70, 100) else "z"
+
+
+def _ram_gb() -> int:
+    """This computer's memory in GB, rounded to what's on the box (15.3 → 16), for the chart of computers."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            class _M(ctypes.Structure):
+                _fields_ = [("l", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong)] + [
+                    (f"x{i}", ctypes.c_ulonglong) for i in range(6)]
+            m = _M(); m.l = ctypes.sizeof(m); ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)); b = m.total
+        else:
+            b = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        gb = b / 2**30
+        return next((n for n in (4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 512) if gb <= n * 1.02), round(gb))
+    except Exception:
+        return 0
 
 
 def _short_hw(name: str) -> str:
@@ -24059,9 +24076,10 @@ class App(Adw.Application):
         cards and computers measured with the same test. [(heading, [(title, subtitle)])]."""
         live = []
         for i, c in enumerate(self.share.chart, 1):
-            parts = ", ".join(_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x)
-            live.append((f"{i}. {c['name']}{' (tento)' if c.get('me') else ''}: {_thousands(c['score'])} bodů",
-                         parts + ("" if c.get("on") else (", " if parts else "") + "teď vypnutý")))
+            # (2026-12-21, user: no computer names or addresses here, some are far too long: CPU + GPU + RAM only)
+            parts = " + ".join([_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x] + ([f"{c['ram']} GB RAM"] if c.get("ram") else []))
+            live.append((f"{i}. {parts or 'Počítač'}: {_thousands(c['score'])} bodů",
+                         ", ".join(x for x in ("tento počítač" if c.get("me") else "", "" if c.get("on") else "teď vypnutý") if x)))
         if not live and self.enhancer.pc_score():
             live.append((f"Tento počítač: {_thousands(self.enhancer.pc_score())} bodů", self.enhancer._parts()))
         ref = [(f"{i}. {name}: {_thousands(pts)} bodů", note)
