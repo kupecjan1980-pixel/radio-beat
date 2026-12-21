@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.71"
+APP_VERSION = "0.49.72"
 
 import collections
 import ctypes
@@ -4046,11 +4046,11 @@ def _disk_room(folder: str, ours: int) -> int:
 # Scores of known graphics cards and computers in the same test (10 000 / seconds; measured with no other work running),
 # shown under the chart for comparison. On AMD cards under Linux (RADV) a good part of the time is the shader setup
 # Real-ESRGAN does on every start, so the Radeon VII scores about like a laptop's integrated graphics here.
-REFERENCE_SCORES = (  # (name, score, note): test v3 (since 0.49.66); the others are being measured again
-    ("RTX 3050 (vedle RTX 5090)", 2922, "Windows, 20. 12. 2026"),
-    ("Radeon VII + Xeon E5-2699A v4", 2353, "Ubuntu, 20. 12. 2026"),
-    ("TITAN V + Xeon E5-2699A v4", 2260, "Ubuntu, 21. 12. 2026"),
-    ("Ryzen 7 PRO 7730U – Vega 8 (notebook)", 451, "Omarchy, 20. 12. 2026"),
+REFERENCE_SCORES = (  # (CPU + graphics + RAM, score, system · date measured): test v3 (since 0.49.66); others are being re-measured
+    ("Ryzen 9 9950X3D + RTX 3050 (vedle RTX 5090) + 96 GB DDR5 6000", 2922, "Windows 11 25H2 · změřeno 20. 12. 2026"),
+    ("Xeon E5-2699A v4 + Radeon VII + 128 GB DDR4 2400", 2353, "Ubuntu 24.04.5 · změřeno 20. 12. 2026"),
+    ("Xeon E5-2699A v4 + TITAN V + 128 GB DDR4 2400", 2260, "Ubuntu 24.04.5 · změřeno 21. 12. 2026"),
+    ("Ryzen 7 PRO 7730U + Vega 8 + 64 GB DDR4 3200", 451, "Omarchy 4.5 · změřeno 20. 12. 2026"),
 )
 SHARPEN = "unsharp=3:3:1.2:3:3:0,unsharp=9:9:0.5:9:9:0,cas=strength=0.6"
 REDRAW_FROM = 1000  # px: bigger pictures go through Real-ESRGAN from half size

@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.72** (2026-12-21) I seznam změřených počítačů ve stejném tvaru: procesor + grafika + paměť, pod tím systém a datum měření
+
 - **0.49.71** (2026-12-21) Žebříček počítačů ukazuje skutečný hardware: všechny grafické karty (integrovanou podle čipu, např. Vega 8 nebo 780M, jen když jiná není), fyzickou paměť s typem a rychlostí (např. 128 GB DDR4 2400, ne to, co zbude po grafice) a systém s verzí a datem vydání
 
 - **0.49.70** (2026-12-21) Žebříček počítačů bez jmen a adres (některá byla moc dlouhá): jen procesor + grafika + paměť a body. Server si nově pamatuje i velikost paměti; staré výsledky z původního testu (jiné měřítko) se nezobrazují, dokud se počítač nepřeměří
