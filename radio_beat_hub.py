@@ -77,6 +77,13 @@ FUSEKLICH"), places called the same in Czech, and made-up words.
 Reply with ONLY one JSON object mapping each name exactly as given to its Czech, nothing else.
 
 """
+# The Rádio Beat server (2026-12-21, tools/rb_server.py on the Volta PC, Radeon VII): when it's on, it makes every
+# picture (the apps send it the original and wait for the result, made here otherwise) and translates every name
+# (the hub hands them over and waits a while for the Czech). It proves itself with the token in <data>/server-token.
+SERVER_KINDS = re.compile(r"^(cover|track|logo|show|bg|pic:.*)$")  # (not the app's own icon)
+JOBS_MAX = 300  # pictures waiting for the server at most
+JOB_MAX = 20 << 20  # an original's bytes at most
+TR_WAIT = 90  # s an app's translate request waits for the server's Czech (the rest comes with the titles round)
 RATE = (3000, 600)  # requests per address in this many seconds at most (a first upload sends ~1000 pictures)
 
 
@@ -90,6 +97,20 @@ class Hub:
         self.alive: dict[str, dict] = {}  # computer -> {speed, playing, able, free, at}: who's on and how fast
         self.deferred: dict[str, float] = {}  # picture left to a faster computer -> until when it waits for it
         self.claims_lock = threading.Lock()
+        self.jobs: dict[str, tuple] = {}  # picture -> (meta, original bytes, when): waiting for the server
+        self.jobs_cv = threading.Condition(self.claims_lock)
+        self.tr_queue: dict[str, str] = {}  # title_key -> name: waiting for the server's translation
+        self.tr_cv = threading.Condition()
+        self.server_at = -1e9  # when the server last asked for work
+        self.failed: set = set()  # pictures the server couldn't make: the apps make them
+        self.server_tr_at = -1e9  # when its translator last asked
+        tok = os.path.join(data, "server-token")
+        if not os.path.exists(tok):
+            with open(tok, "w") as f:
+                f.write(os.urandom(24).hex())
+            os.chmod(tok, 0o600)
+        with open(tok) as f:
+            self.token = f.read().strip()
         self.db = sqlite3.connect(os.path.join(data, "hub.db"), check_same_thread=False)
         self.db.executescript("""
             PRAGMA journal_mode = WAL;
@@ -259,6 +280,9 @@ class Hub:
             if until > now:  # (its own, asked again while making it)
                 self.claims[name] = (by, now + CLAIM_TTL, speed, began)
                 return {"state": "yours"}
+            if self.server_on(now) and SERVER_KINDS.match(kind) and name not in self.failed:
+                # the server makes it: the app sends the original once (job: True) and waits for the picture
+                return {"state": "busy", "left": CLAIM_TTL, "faster": "server", "job": name not in self.jobs}
             faster = self._faster(by, kind, now)
             if faster:
                 if kind == "bg":
@@ -274,6 +298,54 @@ class Hub:
             self.claims[name] = (by, now + CLAIM_TTL, speed, now)
             self.deferred.pop(name, None)
         return {"state": "yours"}
+
+    def server_on(self, now: float | None = None) -> bool:
+        return (time.monotonic() if now is None else now) - self.server_at < 20
+
+    def put_job(self, name: str, meta: dict, data: bytes) -> int:
+        """An app's original for the server to make `name` from."""
+        if os.path.exists(os.path.join(self.dir, name)):
+            return 409
+        with self.claims_lock:
+            if name in self.jobs:
+                return 204
+            if len(self.jobs) >= JOBS_MAX:
+                return 507
+            self.jobs[name] = (meta, data, time.monotonic())
+            self.jobs_cv.notify_all()
+        return 201
+
+    def take_job(self, wait: float = 15) -> tuple | None:
+        """The server asks for the next picture (waits up to `wait` s): the ones on a screen first, then a panel's,
+        then old covers. It's then the server's (claim), so the app keeps waiting for it."""
+        end = time.monotonic() + wait
+        with self.claims_lock:
+            while True:
+                now = time.monotonic()
+                self.server_at = now
+                self.jobs = {k: v for k, v in self.jobs.items() if now - v[2] < 600}  # (an app gave up by then)
+                if self.jobs:
+                    rank = lambda k: (str(self.jobs[k][0].get("kind", "")) == "bg",
+                                      str(self.jobs[k][0].get("kind", "")).startswith("pic:"), self.jobs[k][2])
+                    name = min(self.jobs, key=rank)
+                    meta, data, _ = self.jobs.pop(name)
+                    self.claims[name] = ("server", now + CLAIM_TTL, 1e9, now)
+                    return name, meta, data
+                if now >= end:
+                    return None
+                self.jobs_cv.wait(end - now)
+
+    def job_alive(self, name: str, ok: bool = True) -> None:
+        """The server still makes it (every few seconds), or gave up (ok False: anyone's again)."""
+        with self.claims_lock:
+            self.server_at = time.monotonic()
+            if ok:
+                self.claims[name] = ("server", time.monotonic() + CLAIM_TTL, 1e9, time.monotonic())
+            else:
+                self.claims.pop(name, None)
+                if len(self.failed) > 5000:
+                    self.failed.clear()
+                self.failed.add(name)
 
     def put_file(self, name: str, data: bytes) -> int:
         """HTTP status: 201 kept, 409 there already / not wanted, 400 not a whole picture, 507 full."""
@@ -421,6 +493,16 @@ class Hub:
                 break
         out = self._tr_known(want)
         todo = {k: v for k, v in want.items() if k not in out}
+        if todo and time.monotonic() - self.server_tr_at < 60:  # the server translates, any hour
+            end = time.monotonic() + TR_WAIT
+            with self.tr_cv:
+                for k, v in todo.items():
+                    self.tr_queue.setdefault(k, v)
+                self.tr_cv.notify_all()
+                while time.monotonic() < end and any(k in self.tr_queue for k in todo):
+                    self.tr_cv.wait(end - time.monotonic())
+            out.update(self._tr_known(todo))
+            return {"cs": out}
         claude = tr_claude()
         if not TR_HOURS[0] <= time.localtime().tm_hour < TR_HOURS[1]:
             return {"cs": out}  # (outside the hours: tools/hand_translate.py's morning run takes them from plays)
@@ -461,6 +543,38 @@ class Hub:
                 self.db.executemany("INSERT OR REPLACE INTO tr_none VALUES (?, ?)", [(k, time.time()) for k in none])
             print(f"translate: {len(shown)} asked, {len(new)} translated, {len(none)} need none", flush=True)
         return {"cs": out}
+
+    def take_tr(self, wait: float = 30) -> dict:
+        """The server's translator asks for names (title_key -> name, TR_BATCH at most; waits up to `wait` s)."""
+        end = time.monotonic() + wait
+        with self.tr_cv:
+            while True:
+                self.server_tr_at = time.monotonic()
+                if self.tr_queue:
+                    return dict(list(self.tr_queue.items())[:TR_BATCH])
+                if time.monotonic() >= end:
+                    return {}
+                self.tr_cv.wait(end - time.monotonic())
+
+    def put_tr(self, got: dict) -> int:
+        """The server's Czech for names it was given (title_key -> Czech, '' = needs none)."""
+        new, none = [], []
+        with self.tr_cv:
+            for k, cs in got.items() if isinstance(got, dict) else []:
+                if k not in self.tr_queue or not isinstance(cs, str) or len(cs) > 300:
+                    continue
+                name = self.tr_queue.pop(k)
+                cs = cs.strip()
+                if re.sub(r"\W+", "", cs.lower()) == re.sub(r"\W+", "", name.lower()):
+                    cs = ""
+                (new.append([k, cs]) if cs else none.append(k))
+            self.tr_cv.notify_all()
+        if new:
+            self.put_titles(new)
+        with self.lock, self.db:
+            self.db.executemany("INSERT OR REPLACE INTO tr_none VALUES (?, ?)", [(k, time.time()) for k in none])
+        print(f"translate (server): {len(new)} translated, {len(none)} need none", flush=True)
+        return len(new)
 
     def _tr_known(self, want: dict) -> dict:
         out = {}
@@ -559,6 +673,14 @@ def serve(hub: Hub, port: int) -> None:
             self.end_headers()
             self.wfile.write(body)
 
+        def _server(self) -> bool:
+            """The Rádio Beat server's requests carry the hub's token."""
+            import hmac
+            if hmac.compare_digest(self.headers.get("X-Token", ""), hub.token):
+                return True
+            self._send(403, b"")
+            return False
+
         def _json(self, obj) -> None:
             self._send(200, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
 
@@ -593,6 +715,23 @@ def serve(hub: Hub, port: int) -> None:
                 return self._json(hub.get_titles(self._since()))
             if p.startswith("/radio-beat/v1/namesakes"):
                 return self._json(hub.get_namesakes(self._since()))
+            if p.startswith("/radio-beat/v1/server/"):
+                if not self._server():
+                    return
+                if p.startswith("/radio-beat/v1/server/job"):
+                    got = hub.take_job()
+                    if not got:
+                        return self._send(204, b"")
+                    name, meta, data = got
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("X-Job", json.dumps({"name": name, **meta}, ensure_ascii=True))
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    return self.wfile.write(data)
+                if p.startswith("/radio-beat/v1/server/tr"):
+                    return self._json(hub.take_tr())
+                return self._send(404, b"")
             name = p.rsplit("/", 1)[-1]
             if p.startswith("/radio-beat/v1/file/") and NAME.match(name):
                 try:
@@ -637,6 +776,36 @@ def serve(hub: Hub, port: int) -> None:
                     return self._send(400, b"")
                 return self._json(hub.alive_ping(by, info))
             name = p.rsplit("/", 1)[-1]
+            if p.startswith("/radio-beat/v1/job/") and NAME.match(name):  # an app's original for the server
+                body = self._body(JOB_MAX + 4096)
+                if body is None:
+                    return
+                head, _, data = body.partition(b"\n")
+                try:
+                    meta = json.loads(head)
+                    if not SERVER_KINDS.match(str(meta.get("kind", ""))):
+                        raise ValueError
+                except (ValueError, AttributeError):
+                    return self._send(400, b"")
+                return self._send(hub.put_job(name, meta, data), b"")
+            if p.startswith("/radio-beat/v1/server/"):
+                if not self._server():
+                    return
+                if p.startswith("/radio-beat/v1/server/tr"):
+                    body = self._body(BODY_MAX)
+                    if body is None:
+                        return
+                    try:
+                        return self._json({"new": hub.put_tr(json.loads(body))})
+                    except ValueError:
+                        return self._send(400, b"")
+                if p.startswith("/radio-beat/v1/server/alive/") and NAME.match(name):
+                    hub.job_alive(name, ok=True)
+                    return self._send(204, b"")
+                if p.startswith("/radio-beat/v1/server/failed/") and NAME.match(name):
+                    hub.job_alive(name, ok=False)
+                    return self._send(204, b"")
+                return self._send(404, b"")
             if p.startswith("/radio-beat/v1/shot/") and LOG_ID.match(name):
                 body = self._body(SHOT_MAX)
                 if body is None:

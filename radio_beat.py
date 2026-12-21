@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.74"
+APP_VERSION = "0.49.75"
 
 import collections
 import ctypes
@@ -4461,6 +4461,7 @@ class Enhancer:
         self.cache_used = self.cache_allowed = -1  # bytes (counted at start, then kept up to date)
         self.on_gone = None  # called with each picture the cache lets go (CacheShare: not fetched back)
         self.claim = None  # (name) -> (state, seconds left): may this computer make it? (CacheShare, the hub)
+        self.send_job = None  # (name, kind, key, data, src_size, size) -> bool: the original to the Rádio Beat server
         self.made = None  # (name): a picture was just made here: handed over at once (CacheShare)
         self.bg_taken = False  # the background job's picture is being made by another computer
         self.fetch = None  # asks the other computers for a picture before making it (CacheShare): who gave it
@@ -5610,6 +5611,9 @@ class Enhancer:
             return self.fetch(name)
         if state != "busy":
             return None
+        if self.send_job:  # the Rádio Beat server makes it: it gets the original (once)
+            key, data, src_size, size = job[0], job[1], job[2], job[3]
+            self.send_job(name, kind, key, data, src_size, size)
         if kind == "bg":
             self.bg_taken = True
             return None
@@ -5631,6 +5635,8 @@ class Enhancer:
                 return self.fetch(name)
             if state != "busy":
                 return None
+            if self.send_job:
+                self.send_job(name, kind, job[0], job[1], job[2], job[3])
         return None
 
     @staticmethod
@@ -6306,6 +6312,7 @@ class CacheShare:
         enhancer.on_gone = self._let_go
         enhancer.fetch = self.fetch
         enhancer.claim = self.claim
+        enhancer.send_job = self.send_job
         enhancer.made = self.publish
         self.published: set[str] = set()  # handed to the hub as soon as they were made (its round needn't)
         self.screenshot = None  # () -> JPEG of the app's window, or None (App: from the main thread)
@@ -6759,9 +6766,30 @@ class CacheShare:
             reply = json.loads(self._hub(base, f"/radio-beat/v1/claim/{name}", self._me(kind=kind), timeout=3))
             if reply.get("faster"):
                 self.faster = reply["faster"]
+            self.job_wanted = bool(reply.get("job"))  # (the Rádio Beat server makes it: send it the original)
             return reply.get("state"), float(reply.get("left") or 0)
         except (OSError, ValueError, AttributeError):
             return None, 0
+
+    job_wanted = False
+
+    def send_job(self, name: str, kind: str, key: str, data: bytes, src_size: tuple, size: tuple) -> bool:
+        """The original of a picture to the Rádio Beat server (Volta's Radeon VII), which makes it for every
+        computer; this one waits for the result (and makes it itself when it doesn't come)."""
+        if not self.job_wanted:
+            return False
+        self.job_wanted = False
+        try:
+            base = self._hub_base()
+            if not base:
+                return False
+            head = json.dumps({"kind": kind, "key": key, "src": list(src_size), "size": list(size)}).encode()
+            self._hub(base, f"/radio-beat/v1/job/{name}", head + b"\n" + data, timeout=60)
+            return True
+        except urllib.error.HTTPError as e:
+            return e.code in (409, 204)
+        except OSError:
+            return False
 
     def publish(self, name: str) -> None:
         """A picture just made here goes to the hub at once: a computer waiting for it gets it in seconds."""
