@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.70"
+APP_VERSION = "0.49.71"
 
 import collections
 import ctypes
@@ -36,6 +36,7 @@ import signal
 import random
 import re
 import socket
+import platform
 import subprocess
 import sys
 import tempfile
@@ -6534,7 +6535,7 @@ class CacheShare:
                         e = self.enh  # (free for old pictures: AI on a GPU and on the mains; a game isn't asked
                         free = e.ai is True and not e.soft and not e.on_battery()  # after: the app's closed first)
                         reply = json.loads(self._hub(base, "/radio-beat/v1/alive", self._me(
-                            free=free, cpu=_cpu_name(), gpu=e.gpu or "", ram=_ram_gb()), timeout=10))
+                            free=free, cpu=_cpu_name(), **_hw_summary()), timeout=10))
                         self.faster = reply.get("faster") or ""
                         self.rank, self.of = int(reply.get("rank") or 0), int(reply.get("of") or 0)
                         self.chart = reply.get("chart") or []
@@ -7195,6 +7196,117 @@ def _ram_gb() -> int:
         return next((n for n in (4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 512) if gb <= n * 1.02), round(gb))
     except Exception:
         return 0
+
+
+_IGPU = {  # (2026-12-21) integrated graphics by CPU model: the drivers only say "Radeon Graphics" / "Barcelo"
+    "5300G": "Vega 6", "5600G": "Vega 7", "5700G": "Vega 8", "5800G": "Vega 8", "5600U": "Vega 7", "5700U": "Vega 8",
+    "5800U": "Vega 8", "5825U": "Vega 8", "7330U": "Vega 6", "7530U": "Vega 7", "7730U": "Vega 8", "8500G": "Radeon 740M",
+    "8600G": "Radeon 760M", "8700G": "Radeon 780M", "7640U": "Radeon 760M", "7840U": "Radeon 780M", "7840HS": "Radeon 780M",
+    "7940HS": "Radeon 780M", "8840U": "Radeon 780M", "8845HS": "Radeon 780M", "8945HS": "Radeon 780M"}
+_HW: dict = {}
+
+
+def _hw_summary() -> dict:
+    """What the chart of computers shows instead of names (user, 2026-12-21): every graphics card (the integrated one
+    only when there's no other, named by the chip: Vega 8, 780M), the physical memory with type and speed ("128 GB
+    DDR4 2400", not what's left after the graphics took its share) and the system. Worked out once."""
+    if _HW:
+        return _HW
+    cpu = _cpu_name()
+    m = re.search(r"\b(\d{4}[A-Z]{1,2})\b", cpu)
+    model = m.group(1) if m else ""
+    cards, igpu = [], ""
+    ram, os_name = "", ""
+    try:
+        if WIN:
+            ps = ("Get-CimInstance Win32_VideoController | % { 'G|' + $_.Name }; "
+                  "Get-CimInstance Win32_PhysicalMemory | % { 'M|' + $_.Capacity + '|' + $_.SMBIOSMemoryType + '|' + $_.ConfiguredClockSpeed }")
+            out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=30,
+                                 creationflags=0x08000000).stdout.splitlines()
+            size, kind, speed = 0, "", 0
+            for line in out:
+                f = line.strip().split("|")
+                if f[0] == "G" and len(f) > 1 and not re.search(r"Microsoft|Basic|Virtual|Parsec|Meta|Remote|Hyper-V", f[1]):
+                    n = f[1].strip()
+                    if re.search(r"Radeon\(TM\) Graphics|Radeon Graphics|Radeon \d{3}M|Vega \d", n):
+                        igpu = n
+                    else:
+                        cards.append(n)
+                elif f[0] == "M" and len(f) > 3:
+                    size += int(f[1] or 0)
+                    kind = kind or {"20": "DDR", "21": "DDR2", "24": "DDR3", "26": "DDR4", "30": "LPDDR4", "34": "DDR5",
+                                    "35": "LPDDR5"}.get(f[2], "")
+                    speed = speed or int(f[3] or 0)
+            if size:
+                ram = " ".join(x for x in (f"{round(size / 2**30)} GB", kind, str(speed) if speed else "") if x)
+            build = int(platform.version().split(".")[-1] or 0) if platform.version().count(".") >= 2 else 0
+            os_name = "Windows 11" if build >= 22000 else "Windows 10"
+            try:  # + feature update and build: "Windows 11 25H2 (26200.8246)"
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
+                    dv = winreg.QueryValueEx(k, "DisplayVersion")[0]
+                    cb = winreg.QueryValueEx(k, "CurrentBuild")[0]
+                    ubr = winreg.QueryValueEx(k, "UBR")[0]
+                os_name += f" {dv} ({cb}.{ubr})"
+            except OSError:
+                pass
+        else:
+            out = subprocess.run(["lspci", "-mm"], capture_output=True, text=True, timeout=10).stdout.splitlines()
+            for line in out:
+                f = re.findall(r'"([^"]*)"', line)
+                if len(f) < 3 or not re.search(r"VGA|3D|Display", f[0]):
+                    continue
+                n = (re.search(r"\[(.*)\]", f[2]) or re.search(r"(.*)", f[2])).group(1)
+                if "NVIDIA" in f[1] or re.search(r"Radeon (RX|VII|Pro)|Instinct|Arc ", n):
+                    cards.append(n.split("/")[0].strip())
+                elif "AMD" in f[1] or "Intel" in f[1]:
+                    igpu = n
+            mem = subprocess.run(["udevadm", "info", "-p", "/devices/virtual/dmi/id"], capture_output=True, text=True,
+                                 timeout=10).stdout
+            sizes = [int(x) for x in re.findall(r"MEMORY_DEVICE_\d+_SIZE=(\d+)", mem)]
+            if sizes:
+                kind = (re.search(r"MEMORY_DEVICE_\d+_TYPE=(\S+)", mem) or re.search(r"()", "")).group(1)
+                speed = (re.search(r"MEMORY_DEVICE_\d+_CONFIGURED_SPEED_MTS=(\d+)", mem)
+                         or re.search(r"MEMORY_DEVICE_\d+_SPEED_MTS=(\d+)", mem) or re.search(r"()", "")).group(1)
+                ram = " ".join(x for x in (f"{round(sum(sizes) / 2**30)} GB", kind, speed) if x)
+            rel = {}
+            with open("/etc/os-release") as f:
+                for line in f:
+                    k, _, v = line.strip().partition("=")
+                    rel[k] = v.strip('"')
+            # name + version + release date: "Omarchy 4.5 (5. 11. 2026)", "Bazzite 45 (17. 12. 2026)", "Ubuntu 24.04.5 (…)"
+            name, ver, when = rel.get("NAME", "Linux"), rel.get("VERSION_ID", ""), 0.0
+            m = re.search(r"(\d+)\.(20\d{2})(\d{2})(\d{2})", rel.get("VERSION", "") + rel.get("OSTREE_VERSION", ""))
+            if m:  # atomic images (Bazzite): 45.20261217
+                ver = m.group(1)
+                when = time.mktime((int(m.group(2)), int(m.group(3)), int(m.group(4)), 12, 0, 0, 0, 0, -1))
+            elif rel.get("ID") == "omarchy":
+                q = subprocess.run(["pacman", "-Qi", "omarchy"], capture_output=True, text=True, timeout=10,
+                                   env={**os.environ, "LC_ALL": "C"}).stdout
+                v = re.search(r"^Version\s*:\s*(\d+\.\d+)", q, re.M)
+                d = re.search(r"^Build Date\s*:\s*(.+)$", q, re.M)
+                ver = v.group(1) if v else ""
+                try:
+                    when = time.mktime(time.strptime(d.group(1).strip(), "%a %b %d %H:%M:%S %Y")) if d else 0.0
+                except ValueError:
+                    when = 0.0
+            else:
+                ver = re.sub(r"\s*(LTS|\(.*\))", "", rel.get("VERSION", ver)).strip() or ver
+                try:
+                    when = os.stat("/usr/lib/os-release").st_mtime
+                except OSError:
+                    pass
+            os_name = " ".join(x for x in (name, ver) if x)
+            if when:
+                t = time.localtime(when)
+                os_name += f" ({t.tm_mday}. {t.tm_mon}. {t.tm_year})"
+    except Exception:
+        pass
+    if not cards:
+        cards = [_IGPU.get(model, "") or re.sub(r"\(TM\)|Graphics|AMD ", "", igpu).strip() or "integrovaná grafika"]
+    _HW.update(gpu=" + ".join(re.sub(r"^(NVIDIA |AMD )?(GeForce )?", "", c).strip() for c in cards),
+               ram=ram or f"{_ram_gb()} GB", os=os_name)
+    return _HW
 
 
 def _short_hw(name: str) -> str:
@@ -24077,9 +24189,12 @@ class App(Adw.Application):
         live = []
         for i, c in enumerate(self.share.chart, 1):
             # (2026-12-21, user: no computer names or addresses here, some are far too long: CPU + GPU + RAM only)
-            parts = " + ".join([_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x] + ([f"{c['ram']} GB RAM"] if c.get("ram") else []))
+            ram = c.get("ram")
+            ram = f"{ram} GB" if isinstance(ram, (int, float)) and ram else str(ram or "")
+            parts = " + ".join([_short_hw(x) for x in (c.get("cpu"), c.get("gpu")) if x] + ([ram] if ram else []))
             live.append((f"{i}. {parts or 'Počítač'}: {_thousands(c['score'])} bodů",
-                         ", ".join(x for x in ("tento počítač" if c.get("me") else "", "" if c.get("on") else "teď vypnutý") if x)))
+                         ", ".join(x for x in (c.get("os") or "", "tento počítač" if c.get("me") else "",
+                                               "" if c.get("on") else "teď vypnutý") if x)))
         if not live and self.enhancer.pc_score():
             live.append((f"Tento počítač: {_thousands(self.enhancer.pc_score())} bodů", self.enhancer._parts()))
         ref = [(f"{i}. {name}: {_thousands(pts)} bodů", note)
