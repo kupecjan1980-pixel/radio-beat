@@ -87,6 +87,27 @@ TR_WAIT = 90  # s an app's translate request waits for the server's Czech (the r
 RATE = (3000, 600)  # requests per address in this many seconds at most (a first upload sends ~1000 pictures)
 
 
+
+def _credit_ok(c):
+    """Who made something (the apps' credits): short strings of known keys only."""
+    if not isinstance(c, dict):
+        return None
+    c = {k: v.strip()[:80] for k, v in c.items() if k in ("pc", "cpu", "ram", "gpu", "sw", "svc") and isinstance(v, str)
+         and v.strip()}
+    return c or None
+
+
+def _credit_load(text):
+    try:
+        return _credit_ok(json.loads(text)) if text else None
+    except ValueError:
+        return None
+
+
+# the names Claude translates here: on Anthropic's computers, asked by this one (the hub's, the Ren7000)
+CLAUDE_CREDIT = {"svc": "Claude (Anthropic)", "pc": {"ryzen7030pro": "Ren7000"}.get(os.uname().nodename.split(".")[0],
+                                                                                    os.uname().nodename.split(".")[0])}
+
 class Hub:
     def __init__(self, data: str, max_bytes: int):
         self.dir = os.path.join(data, "files")
@@ -129,6 +150,10 @@ class Hub:
             CREATE TABLE IF NOT EXISTS tr_none (name TEXT PRIMARY KEY, at REAL);
             CREATE TABLE IF NOT EXISTS computers (name TEXT PRIMARY KEY, score REAL, cpu TEXT, gpu TEXT, seen REAL);
         """)
+        try:  # 22 Dec 2026: who translated a name (the credits: the server's model, Claude, an app's DeepL)
+            self.db.execute("ALTER TABLE titles ADD COLUMN by TEXT")
+        except sqlite3.OperationalError:
+            pass
         try:  # 21 Dec 2026: the computers' memory (GB) for the chart (CPU + GPU + RAM, no names)
             self.db.execute("ALTER TABLE computers ADD COLUMN ram INTEGER")
         except sqlite3.OperationalError:
@@ -457,25 +482,34 @@ class Hub:
         return n
 
     # --- song and album names in Czech (what an app's translation service made of them; the first one stays) ---
-    def get_titles(self, since: int) -> dict:
+    def get_titles(self, since: int, by: bool = False) -> dict:
+        """by: rows with who translated them, [name, Czech, credit or None] (apps from 0.49.77; older ones: pairs)."""
         with self.lock:
-            rows = self.db.execute("SELECT seq, name, cs FROM titles WHERE seq > ? ORDER BY seq LIMIT ?",
+            rows = self.db.execute("SELECT seq, name, cs, by FROM titles WHERE seq > ? ORDER BY seq LIMIT ?",
                                    (since, PAGE)).fetchall()
-        return {"titles": [[r[1], r[2]] for r in rows], "next": rows[-1][0] if rows else since,
-                "more": len(rows) == PAGE}
+        return {"titles": [[r[1], r[2], _credit_load(r[3])] if by else [r[1], r[2]] for r in rows],
+                "next": rows[-1][0] if rows else since, "more": len(rows) == PAGE}
 
-    def put_titles(self, rows) -> int:
+    def put_titles(self, rows, by: dict | None = None) -> int:
+        """[[name, Czech]] or [[name, Czech, credit]]; by: the credit for all of them (when the rows have none)."""
         n = 0
         with self.lock, self.db:
             for r in rows if isinstance(rows, list) else []:
-                if not (isinstance(r, list) and len(r) == 2 and self._text(r[0], 200, False)
+                if not (isinstance(r, list) and len(r) in (2, 3) and self._text(r[0], 200, False)
                         and self._text(r[1], 300, False) and r[0] and r[1] and r[0].isascii() and r[0] == r[0].lower()):
                     continue
-                if self.db.execute("SELECT 1 FROM titles WHERE name = ?", (r[0],)).fetchone():
+                credit = _credit_ok(r[2]) if len(r) == 3 else None
+                credit = credit or _credit_ok(by)
+                row = self.db.execute("SELECT by FROM titles WHERE name = ?", (r[0],)).fetchone()
+                if row:
+                    if credit and not row[0]:  # (who made one known before: told by an app from 0.49.77)
+                        self.db.execute("UPDATE titles SET by = ? WHERE name = ?",
+                                        (json.dumps(credit, ensure_ascii=False), r[0]))
                     continue
                 seq = (self.db.execute("SELECT n FROM counter WHERE name = 'titles'").fetchone() or (0,))[0] + 1
                 self.db.execute("INSERT OR REPLACE INTO counter VALUES ('titles', ?)", (seq,))
-                self.db.execute("INSERT INTO titles VALUES (?, ?, ?)", (seq, r[0], r[1]))
+                self.db.execute("INSERT INTO titles (seq, name, cs, by) VALUES (?, ?, ?, ?)",
+                                (seq, r[0], r[1], json.dumps(credit, ensure_ascii=False) if credit else None))
                 n += 1
         return n
 
@@ -538,7 +572,7 @@ class Hub:
                 out[back[name]] = cs
                 (new.append([back[name], cs]) if cs else none.append(back[name]))
             if new:
-                self.put_titles(new)
+                self.put_titles(new, CLAUDE_CREDIT)
             with self.lock, self.db:
                 self.db.executemany("INSERT OR REPLACE INTO tr_none VALUES (?, ?)", [(k, time.time()) for k in none])
             print(f"translate: {len(shown)} asked, {len(new)} translated, {len(none)} need none", flush=True)
@@ -557,8 +591,12 @@ class Hub:
                 self.tr_cv.wait(end - time.monotonic())
 
     def put_tr(self, got: dict) -> int:
-        """The server's Czech for names it was given (title_key -> Czech, '' = needs none)."""
+        """The server's Czech for names it was given (title_key -> Czech, '' = needs none; or {"cs": that, "by":
+        the server's computer, card and model})."""
         new, none = [], []
+        by = None
+        if isinstance(got, dict) and isinstance(got.get("cs"), dict):
+            by, got = got.get("by"), got["cs"]
         with self.tr_cv:
             for k, cs in got.items() if isinstance(got, dict) else []:
                 if k not in self.tr_queue or not isinstance(cs, str) or len(cs) > 300:
@@ -570,11 +608,21 @@ class Hub:
                 (new.append([k, cs]) if cs else none.append(k))
             self.tr_cv.notify_all()
         if new:
-            self.put_titles(new)
+            self.put_titles(new, by)
         with self.lock, self.db:
             self.db.executemany("INSERT OR REPLACE INTO tr_none VALUES (?, ?)", [(k, time.time()) for k in none])
         print(f"translate (server): {len(new)} translated, {len(none)} need none", flush=True)
         return len(new)
+
+    def tr_by(self, keys) -> dict:
+        """Who translated these names: {title_key: credit}."""
+        out = {}
+        with self.lock:
+            for k in keys:
+                row = self.db.execute("SELECT by FROM titles WHERE name = ?", (k,)).fetchone()
+                if row and row[0]:
+                    out[k] = _credit_load(row[0])
+        return out
 
     def _tr_known(self, want: dict) -> dict:
         out = {}
@@ -712,7 +760,7 @@ def serve(hub: Hub, port: int) -> None:
             if p.startswith("/radio-beat/v1/songinfo"):
                 return self._json(hub.get_songinfo(self._since()))
             if p.startswith("/radio-beat/v1/titles"):
-                return self._json(hub.get_titles(self._since()))
+                return self._json(hub.get_titles(self._since(), "by=1" in self.path))
             if p.startswith("/radio-beat/v1/namesakes"):
                 return self._json(hub.get_namesakes(self._since()))
             if p.startswith("/radio-beat/v1/server/"):
@@ -750,7 +798,9 @@ def serve(hub: Hub, port: int) -> None:
                 if body is None:
                     return
                 try:
-                    return self._json(hub.translate(json.loads(body)))
+                    got = hub.translate(json.loads(body))
+                    got["by"] = hub.tr_by(k for k, v in got.get("cs", {}).items() if v)
+                    return self._json(got)
                 except ValueError:
                     return self._send(400, b"")
             if p in ("/radio-beat/v1/plays", "/radio-beat/v1/songinfo", "/radio-beat/v1/titles",

@@ -28,6 +28,7 @@ ap.add_argument("--token-file", required=True, help="the hub's server-token")
 ap.add_argument("--app", default=os.path.expanduser("~/.local/share/radio-beat"), help="where radio_beat.py is")
 ap.add_argument("--gpu", default="Radeon VII", help="the Vulkan device to enhance on (part of its name)")
 ap.add_argument("--llm", default="http://127.0.0.1:8770", help="llama.cpp server for the names ('' = none)")
+ap.add_argument("--llm-gpu", default="", help="the card the language model runs on (for the credits; default: --gpu's)")
 a = ap.parse_args()
 with open(a.token_file) as f:
     TOKEN = f.read().strip()
@@ -194,6 +195,7 @@ def ask_llm(names: list[str]) -> dict:
 
 
 MISSED: dict = {}
+CREDIT: dict = {}
 
 
 def names():
@@ -203,7 +205,15 @@ def names():
             break
         except OSError:
             time.sleep(30)
-    log("names: language model ready")
+    global CREDIT
+    try:  # the model's name for the credits: "gemma-3-12b-it-Q4_K_M.gguf" -> "Gemma 3 12B"
+        mid = json.loads(urllib.request.urlopen(a.llm + "/v1/models", timeout=10).read())["data"][0]["id"]
+    except (OSError, ValueError, KeyError, IndexError):
+        mid = ""
+    m = re.match(r"([a-z]+)-([\d.]+)-(\d+b)", os.path.basename(mid).lower())
+    model = f"{m.group(1).title()} {m.group(2)} {m.group(3).upper()}" if m else os.path.basename(mid).split(".gguf")[0]
+    CREDIT = rb.machine_credit(a.llm_gpu or enh.gpu or a.gpu, "jazykový model " + model if model else "jazykový model")
+    log(f"names: language model ready ({CREDIT})")
     while True:
         try:
             todo = json.loads(hub("/radio-beat/v1/server/tr", timeout=60).read())
@@ -227,7 +237,8 @@ def names():
                 if MISSED[k] >= 2:
                     out[k] = ""
         try:
-            hub("/radio-beat/v1/server/tr", json.dumps(out, ensure_ascii=False).encode(), timeout=30).read()
+            hub("/radio-beat/v1/server/tr", json.dumps({"cs": out, "by": CREDIT}, ensure_ascii=False).encode(),
+                timeout=30).read()
         except OSError as e:
             log(f"hub (names): {e}")
         log("names: " + "; ".join(f"{todo[k]} → {v or '–'}" for k, v in out.items())[:600])

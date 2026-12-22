@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.76"
+APP_VERSION = "0.49.77"
 
 import collections
 import ctypes
@@ -1825,14 +1825,65 @@ def titles_save(skip=()) -> None:
             pass
 
 
+TITLES_BY = os.path.join(os.path.dirname(FACTS_CACHE), "titles-by.json")  # name -> who translated it (credits)
+_titles_by: dict = {}
+
+
+def titles_by() -> dict:
+    with _titles_lock:
+        if "\0loaded" not in _titles_by:
+            try:
+                with open(TITLES_BY, encoding="utf-8") as f:
+                    _titles_by.update({k: c for k, v in json.load(f).items() if (c := credit_ok(v))})
+            except (OSError, ValueError, AttributeError):
+                pass
+            _titles_by["\0loaded"] = {}
+    return _titles_by
+
+
+def title_credit(key: str, credit: dict | None, save: bool = True) -> None:
+    """Remember who translated a name (the first one known stays)."""
+    credit = credit_ok(credit)
+    by = titles_by()
+    if not credit or by.get(key):
+        return
+    by[key] = credit
+    if save:
+        titles_by_save()
+
+
+def titles_by_save() -> None:
+    with _titles_lock:
+        keep = {k: v for k, v in _titles_by.items() if not k.startswith("\0")}
+        try:
+            os.makedirs(os.path.dirname(TITLES_BY), exist_ok=True)
+            with open(TITLES_BY + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(keep, f, ensure_ascii=False)
+            os.replace(TITLES_BY + ".tmp", TITLES_BY)
+        except OSError:
+            pass
+
+
+def service_credit(svc: str) -> dict:
+    """A name a translation service on the internet put into Czech, asked by this computer."""
+    return {"svc": svc, "pc": machine_credit()["pc"]}
+
+
 def titles_merge(rows) -> int:
-    """Names translated on another computer (from the hub): [[name, Czech]]; those not known here are kept."""
-    got, n = titles_got(), 0
+    """Names translated on another computer (from the hub): [[name, Czech]] or [[name, Czech, who]]; those not
+    known here are kept (and who translated them, for the credits)."""
+    got, n, by = titles_got(), 0, 0
     for r in rows if isinstance(rows, list) else []:
-        if (isinstance(r, list) and len(r) == 2 and all(isinstance(x, str) for x in r) and 0 < len(r[0]) <= 200
-                and 0 < len(r[1]) <= 300 and r[0].isascii() and r[0] not in TITLES_CS and not got.get(r[0])):
-            got[r[0]] = r[1]
-            n += 1
+        if (isinstance(r, list) and len(r) in (2, 3) and all(isinstance(x, str) for x in r[:2]) and 0 < len(r[0]) <= 200
+                and 0 < len(r[1]) <= 300 and r[0].isascii() and r[0] not in TITLES_CS):
+            if len(r) == 3 and credit_ok(r[2]) and got.get(r[0], r[1]) == r[1] and not titles_by().get(r[0]):
+                title_credit(r[0], r[2], save=False)
+                by += 1
+            if not got.get(r[0]):
+                got[r[0]] = r[1]
+                n += 1
+    if by:
+        titles_by_save()
     if n:
         titles_save()
         if TITLES_HOOK[0]:
@@ -4468,6 +4519,7 @@ class Enhancer:
         self.verify = None  # (name, source bytes, path) -> a picture from the internet hub looks like the original
         self.watches: list[GpuWatch] = []  # the GPU watched during the job's steps
         self.sizes: dict[str, list] = {}  # kind -> [original bytes, enhanced bytes or None while working]
+        self.files: dict[str, str] = {}  # kind -> its enhanced picture's cache file (its notes say who made it)
         threading.Thread(target=self._trim, daemon=True).start()
         # NPU (testing, off unless switched on): AMD XDNA through ONNX Runtime's Vitis AI provider.
         self.npu_wanted = True  # (the settings: use the NPU once it can be)
@@ -4705,6 +4757,24 @@ class Enhancer:
         else:
             parts.append("zaostřování a odšumování čekají na ffmpeg (stahuje se)")
         self._say("Zapnuto. " + "; ".join(parts) + ".")
+
+    def _credit(self, steps: list) -> dict:
+        """Who made this picture: this computer, the card the AI ran on, the AI's model."""
+        text = " ".join(steps)
+        on_gpu = self.gpu and not self.soft and " na GPU" in text
+        m = re.search(r"\((realesr[\w-]+)\)", text)
+        return machine_credit(self.gpu if on_gpu else None, f"Real-ESRGAN {m.group(1)}" if m else "")
+
+    def credit_for(self, kind: str) -> dict | None:
+        """Who made the picture of that kind on the screen now (None: not known, an older picture)."""
+        path = self.files.get(kind)
+        if not path or not os.path.exists(path):
+            return None
+        try:
+            with open(path[:-4] + ".txt") as f:
+                return steps_split(f.read())[1]
+        except OSError:
+            return None
 
     def notes(self) -> str:
         """For the gear menu's notes: every picture step, its tool / AI model, and where it runs."""
@@ -5016,6 +5086,7 @@ class Enhancer:
         # Enhanced before (the AI's final picture is kept): shown at once, even before the GPU test is done, and
         # not made again.
         hit = self._cache_path(key, size, ai=True)
+        self.files[kind] = hit
         if kind != "icon" and os.path.exists(hit) and self._jpeg_ok(hit) and self._not_black(hit) \
                 and (not self.verify or self.verify(os.path.basename(hit), data, hit)):
             known = self.fix_known(hit) if kind in ("cover", "track") and size != src_size else None
@@ -5030,7 +5101,7 @@ class Enhancer:
             done(known or pic)
             try:
                 with open(hit[:-4] + ".txt") as f:
-                    steps = f.read().strip()
+                    steps = steps_split(f.read())[0]
             except OSError:
                 steps = "vylepšeno"
             what = {"cover": "Obal", "track": "Obal", "logo": "Logo"}.get(kind, "Obrázek pořadu")
@@ -5242,6 +5313,8 @@ class Enhancer:
             if kind != "icon" or final:
                 GLib.idle_add(lambda: (done(pic), False)[1])
         cached = self._cache_path(key, size)
+        if not os.path.exists(self.files.get(kind, "")):
+            self.files[kind] = cached
         if self.light:
             self.light_done.add(kind)
         else:
@@ -5264,7 +5337,7 @@ class Enhancer:
                 emit(pic, True)
                 try:
                     with open(cached[:-4] + ".txt") as f:
-                        was = f.read().strip()
+                        was = steps_split(f.read())[0]
                 except OSError:
                     was = "vylepšeno"
                 was = cz_steps(was)
@@ -5948,7 +6021,7 @@ class Enhancer:
             os.replace(cached + ".part", cached)
             self.cache_used += len(pic)
             with open(cached[:-4] + ".txt", "w") as f:
-                f.write(", ".join(steps))
+                f.write(steps_with_credit(steps, self._credit(steps)))
             if self.made:
                 self.made(os.path.basename(cached))
 
@@ -5989,7 +6062,7 @@ class Enhancer:
         os.replace(cached + ".part", cached)
         self.cache_used += len(pic)
         with open(cached[:-4] + ".txt", "w") as f:
-            f.write(", ".join(steps))
+            f.write(steps_with_credit(steps, self._credit(steps)))
         if self.made:
             self.made(os.path.basename(cached))
         self._trim()
@@ -7043,13 +7116,14 @@ class CacheShare:
                     break
             # song and album names a translation service put into Czech (each asked of it once, on any computer)
             try:
-                mine = [[k, v] for k, v in list(titles_got().items()) if v and not k.startswith("\0")]
+                mine = [[k, v] + ([titles_by()[k]] if titles_by().get(k) else [])
+                        for k, v in list(titles_got().items()) if v and not k.startswith("\0")]
                 if len(mine) != m.get("titles_n"):
                     for i in range(0, len(mine), 500):
                         self._hub(base, "/radio-beat/v1/titles", json.dumps(mine[i:i + 500]).encode(), timeout=60)
                     m["titles_n"] = len(mine)
                 while self.on:
-                    page = json.loads(self._hub(base, f"/radio-beat/v1/titles?since={m.get('titles', 0)}", timeout=60))
+                    page = json.loads(self._hub(base, f"/radio-beat/v1/titles?since={m.get('titles', 0)}&by=1", timeout=60))
                     titles_merge(page.get("titles") or [])
                     m["titles"] = page.get("next", m.get("titles", 0))
                     if not page.get("more"):
@@ -7163,6 +7237,9 @@ scale.vol-slider slider { box-shadow: -1px 2px 1px rgba(0,0,0,0.9), -2px 3px 5px
 .show-pic { border-radius: 10px; }
 .on-air { background: #E3051A; color: white; border-radius: 999px; padding: 1px 8px; font-weight: 800; }
 .day-head { background: #E3051A; color: white; border-radius: 999px; padding: 1px 10px; font-weight: 800; }
+.credit-role { font-family: "Oswald"; letter-spacing: 0.22em; opacity: 0.72; }
+.credit-name { font-family: "Oswald"; font-weight: 700; letter-spacing: 0.04em; }
+.credit-more { opacity: 0.85; }
 .show-title { font-weight: 700; }
 .show-sub { opacity: 0.8; }
 .show-next { opacity: 0.7; }
@@ -7390,6 +7467,61 @@ def _hw_summary() -> dict:
     _HW.update(gpu=" + ".join(re.sub(r"^(NVIDIA |AMD )?(GeForce )?", "", c).strip() for c in cards),
                ram=ram or f"{_ram_gb()} GB", os=os_name)
     return _HW
+
+
+# (2026-12-22) the credits, like a film's (the user: who translated the names, who made the pictures, on which
+# computer, CPU, RAM and card): the computers by the names they go by at home; else by their CPU; else the host name
+PC_NICKNAMES = {"volta": "Volta", "ryzen7030pro": "Ren7000"}
+PC_BY_CPU = {"8700G": "DeskMini", "7950X3D": "XTX", "9950X3D": "5090", "E5-2699A": "Volta", "7730U": "Ren7000"}
+_ME: dict = {}
+
+
+def machine_credit(gpu: str | None = None, sw: str = "") -> dict:
+    """This computer for the credits: {"pc", "cpu", "ram"} (+ "gpu" it worked on, "sw" the program or model)."""
+    if not _ME:
+        host = platform.node().split(".")[0]
+        cpu = re.sub(r"\(R\)|\(TM\)|\bCPU\b|@.*|\d+-Core Processor|Processor|with Radeon Graphics", " ", _cpu_name())
+        cpu = re.sub(r"\s+", " ", cpu).strip()
+        by_cpu = next((v for k, v in PC_BY_CPU.items() if k in cpu), "")
+        named = PC_NICKNAMES.get(host.lower()) or by_cpu or ("" if host.isdigit() else host) or "počítač"
+        try:
+            ram = _hw_summary().get("ram", "")
+        except Exception:
+            ram = ""
+        _ME.update(pc=named, cpu=cpu, ram=ram or f"{_ram_gb()} GB")
+    out = dict(_ME)
+    if gpu:
+        gpu = re.sub(r"\s*\((RADV|LLVM)[^)]*\)", "", gpu).strip()
+        m = re.search(r"\b(\d{4}[A-Z]{1,2})\b", _ME["cpu"])
+        if re.search(r"Radeon(\(TM\))? Graphics$", gpu) and m and m.group(1) in _IGPU:  # (integrated: by its chip)
+            gpu = "AMD " + _IGPU[m.group(1)] if "Radeon" in _IGPU[m.group(1)] else "AMD Radeon " + _IGPU[m.group(1)]
+        out["gpu"] = gpu
+    if sw:
+        out["sw"] = sw
+    return out
+
+
+def credit_ok(c) -> dict | None:
+    """A credit from another computer, checked (short strings only)."""
+    if not isinstance(c, dict):
+        return None
+    c = {k: v.strip()[:80] for k, v in c.items() if k in ("pc", "cpu", "ram", "gpu", "sw", "svc") and isinstance(v, str)
+         and v.strip()}
+    return c or None
+
+
+def steps_with_credit(steps: list, credit: dict | None) -> str:
+    """A picture's notes: its steps, then (a line of its own) who made it."""
+    return ", ".join(steps) + (("\n@" + json.dumps(credit, ensure_ascii=False)) if credit else "")
+
+
+def steps_split(text: str) -> tuple[str, dict | None]:
+    """(steps, credit) of a picture's notes (older notes: no credit)."""
+    head, _, tail = (text or "").partition("\n@")
+    try:
+        return head.strip(), credit_ok(json.loads(tail)) if tail else None
+    except ValueError:
+        return head.strip(), None
 
 
 def _short_hw(name: str) -> str:
@@ -19269,6 +19401,58 @@ class Window(Adw.ApplicationWindow):
                 box.append(h)
             box.append(Gtk.Label(label=GLib.markup_escape_text(a.cz(text)), use_markup=True, xalign=0, wrap=True,
                                  attributes=attrs))
+        self._credits_fill(box, f)
+
+    def _credits(self) -> list:
+        """The song's credits like a film's (the user, 2026-12-22): (role, who) for each name put into Czech and
+        each picture enhanced, with the computer, its CPU, memory and the card (or the service) that did it."""
+        a = self.app
+        info = a.info or {}
+        out, seen = [], set()
+
+        def name(role, title):
+            key = title_key(title or "")
+            if not key or not a.title_cs(title, ask=False):
+                return
+            hand = title_hand(key)
+            c = {"svc": "Claude (Anthropic)", "sw": "přeloženo ručně"} if hand else titles_by().get(key)
+            if c:
+                out.append((role, c))
+        name("Překlad názvu skladby", info.get("title") or a.song)
+        name("Překlad názvu alba", info.get("album"))
+        name("Překlad jména skupiny", first_artist(info.get("artist") or a.artist_raw or ""))
+        enh = getattr(a, "enhancer", None)
+        for kind, role in (("track", "Vylepšení obalu"), ("cover", "Vylepšení obalu"), ("show", "Vylepšení obrázku pořadu"),
+                           ("logo", "Vylepšení loga")):
+            c = enh.credit_for(kind) if enh else None
+            if c and role not in seen:
+                seen.add(role)
+                out.append((role, c))
+        return out
+
+    def _credits_fill(self, box, f: float) -> None:
+        rows = [(r, {**c, "sw": re.sub(r"realesr(gan)?-", "", c["sw"])} if c.get("sw") else c) for r, c in self._credits()]
+        if not rows:
+            return
+        def lab(text, scale, css, top=0):
+            at = Pango.AttrList()
+            at.insert(Pango.attr_scale_new(f * scale))
+            w = Gtk.Label(label=GLib.markup_escape_text(text), use_markup=True, justify=Gtk.Justification.CENTER,
+                          halign=Gtk.Align.CENTER, wrap=True, attributes=at, margin_top=top)
+            w.add_css_class(css)
+            box.append(w)
+        lab("Titulky", 1.0, "day-head", 14)
+        for role, c in rows:
+            lab(role.upper(), 0.72, "credit-role", 10)
+            if c.get("svc"):
+                lab(c["svc"], 1.15, "credit-name")
+                lab(" · ".join(x for x in (c.get("sw", ""), f"zadal {c['pc']}" if c.get("pc") else "") if x), 0.85,
+                    "credit-more")
+            else:
+                lab(c.get("pc") or "počítač", 1.15, "credit-name")
+                lab(" · ".join(x for x in (c.get("cpu"), c.get("ram")) if x), 0.85, "credit-more")
+                lab(" · ".join(x for x in (c.get("gpu") and f"grafika {c['gpu']}", c.get("sw")) if x) or "procesor",
+                    0.85, "credit-more")
 
     def song_show(self, auto: bool = False) -> None:
         """Over the cover like the day's box; not over an open menu."""
@@ -23378,6 +23562,7 @@ class App(Adw.Application):
                 for (key, shown) in part:
                     if norm(cs) != norm(key) and name_translated(shown, cs):
                         titles_got()[key] = cs[:1].upper() + cs[1:]
+                        title_credit(key, service_credit("MyMemory (překladač na internetu)"))
                         got = True
                 titles_save({q[0] for q in self._title_queue})
                 time.sleep(3)
@@ -23399,10 +23584,13 @@ class App(Adw.Application):
                     continue
                 answers = [cs]
             del self._title_queue[:len(part)]
+            svc = service_credit("DeepL (překladač na internetu)" if DEEPL_KEY else "MyMemory (překladač na internetu)")
             for (key, shown), cs in zip(part, answers):
                 if cs and norm(cs) != norm(key) and name_translated(shown, cs):
                     titles_got()[key] = cs[:1].upper() + cs[1:]
+                    title_credit(key, svc, save=False)
                     got = True
+            titles_by_save()
             titles_save({q[0] for q in self._title_queue})  # (kept, the names with no Czech too: asked once)
             if got and self.win and len(self._title_queue) % 400 < len(part):  # (now and then while many go)
                 GLib.idle_add(lambda: (self.win.titles_translated(), False)[1])
@@ -23418,7 +23606,8 @@ class App(Adw.Application):
             if not base:
                 raise OSError("no hub")
             body = json.dumps([[k, g_restored(v)] for k, v in items], ensure_ascii=False).encode()
-            ans = json.loads(self.share._hub(base, "/radio-beat/v1/translate", body, timeout=300)).get("cs") or {}
+            full = json.loads(self.share._hub(base, "/radio-beat/v1/translate", body, timeout=300))
+            ans, who = full.get("cs") or {}, full.get("by") or {}
         except (OSError, ValueError, AttributeError) as e:
             print(f"názvy: hub nepřeložil ({e})", file=sys.stderr)
             self._hub_tr_off = time.monotonic() + 60  # (a minute: a hub restarting is back by then)
@@ -23430,11 +23619,13 @@ class App(Adw.Application):
             if isinstance(cs, str) and cs.strip() and norm(cs) != norm(key):
                 cs = cs.strip()
                 titles_got()[key] = cs[:1].upper() + cs[1:]
+                title_credit(key, who.get(key) if isinstance(who, dict) else None, save=False)
                 got += 1
             elif key in done:
                 titles_got().setdefault(key, "")  # (needs none: asked once)
         self._title_queue[:] = [q for q in self._title_queue if q[0] not in done]
         titles_save({q[0] for q in self._title_queue})
+        titles_by_save()
         print(f"názvy: hub přeložil {got} z {len(items)}", file=sys.stderr)
         if got and self.win:
             GLib.idle_add(lambda: (self.win.titles_translated(), False)[1])

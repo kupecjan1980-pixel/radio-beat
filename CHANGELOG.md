@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.77** (2026-12-22) Titulky jako ve filmu: na konci okna o skladbě je napsané, kdo přeložil název skladby, alba a kapely (počítač, procesor, paměť, grafika a jazykový model, nebo překladač na internetu) a kdo vylepšil obal (počítač, procesor, paměť, grafika a model AI). Server na Voltě i hub to u každého překladu a obrázku zapisují
+
 - **0.49.76** (2026-12-22) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 5 nových písní, alb a kapel z historie dostalo český překlad, 8 překlad nepotřebuje
 
 - **0.49.75** (2026-12-21) Server Rádia Beat (tools/rb_server.py, počítač Volta): když běží, dělá obrázky pro všechny počítače na jedné grafice (Radeon VII) a překládá nová jména místním jazykovým modelem; aplikace mu pošlou originál a počkají na výsledek. Když neběží, dělají si obrázky samy jako dřív
