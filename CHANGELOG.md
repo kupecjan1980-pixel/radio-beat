@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.79** (2026-12-22) Překlady: The Beatles všude jako Brouci, i v názvech alb (Brouci na prodej, S Brouky, Brouci 1962 - 1966, Bílé album Brouků)
+
 - **0.49.78** (2026-12-22) Počasí: nová místa Stará Ves nad Ondřejnicí, Frýdek-Místek, Nová Bělá, Krmelín, Mitrovice, Mošnov, Hrušky a Břeclav
 
 - **0.49.77** (2026-12-22) Titulky jako ve filmu: na konci okna o skladbě je napsané, kdo přeložil název skladby, alba a kapely (počítač, procesor, paměť, grafika a jazykový model, nebo překladač na internetu) a kdo vylepšil obal (počítač, procesor, paměť, grafika a model AI). Server na Voltě i hub to u každého překladu a obrázku zapisují
