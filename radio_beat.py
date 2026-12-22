@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.77"
+APP_VERSION = "0.49.78"
 
 import collections
 import ctypes
@@ -13946,7 +13946,16 @@ def cairo_radial(x, y, rad, inner, outer):
 WEATHER_PLACES = (("oprechtice", "Oprechtice", 49.72608, 18.26488),
                   ("privoz", "Ostrava-Přívoz", 49.85078, 18.25989),
                   ("poruba", "Ostrava-Poruba", 49.83762, 18.15751),
-                  ("praha", "Praha", 50.08804, 14.42076))
+                  ("praha", "Praha", 50.08804, 14.42076),
+                  # (the user, 2026-12-22)
+                  ("staraves", "Stará Ves nad Ondřejnicí", 49.72775, 18.18850),
+                  ("frydekmistek", "Frýdek-Místek", 49.68333, 18.35000),
+                  ("novabela", "Nová Bělá", 49.75357, 18.25523),
+                  ("krmelin", "Krmelín", 49.72914, 18.23541),
+                  ("mitrovice", "Mitrovice", 49.74703, 18.27404),
+                  ("mosnov", "Mošnov", 49.68904, 18.13247),
+                  ("hrusky", "Hrušky", 48.79272, 16.97404),
+                  ("breclav", "Břeclav", 48.75897, 16.88203))
 
 
 def weather_spot(key: str) -> tuple:

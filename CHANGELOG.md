@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.78** (2026-12-22) Počasí: nová místa Stará Ves nad Ondřejnicí, Frýdek-Místek, Nová Bělá, Krmelín, Mitrovice, Mošnov, Hrušky a Břeclav
+
 - **0.49.77** (2026-12-22) Titulky jako ve filmu: na konci okna o skladbě je napsané, kdo přeložil název skladby, alba a kapely (počítač, procesor, paměť, grafika a jazykový model, nebo překladač na internetu) a kdo vylepšil obal (počítač, procesor, paměť, grafika a model AI). Server na Voltě i hub to u každého překladu a obrázku zapisují
 
 - **0.49.76** (2026-12-22) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 5 nových písní, alb a kapel z historie dostalo český překlad, 8 překlad nepotřebuje
