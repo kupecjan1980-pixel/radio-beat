@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.80** (2026-12-23) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 3 nových písní, alb a kapel z historie dostalo český překlad, 9 překlad nepotřebuje
+
 - **0.49.79** (2026-12-22) Překlady: The Beatles všude jako Brouci, i v názvech alb (Brouci na prodej, S Brouky, Brouci 1962 - 1966, Bílé album Brouků)
 
 - **0.49.78** (2026-12-22) Počasí: nová místa Stará Ves nad Ondřejnicí, Frýdek-Místek, Nová Bělá, Krmelín, Mitrovice, Mošnov, Hrušky a Břeclav
