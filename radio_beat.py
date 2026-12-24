@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.85"
+APP_VERSION = "0.49.86"
 
 import collections
 import ctypes
@@ -7261,7 +7261,8 @@ scale.vol-slider slider { box-shadow: -1px 2px 1px rgba(0,0,0,0.9), -2px 3px 5px
 .day-head { background: #E3051A; color: white; border-radius: 999px; padding: 1px 10px; font-weight: 800; }
 .credit-role { font-family: "Oswald"; letter-spacing: 0.22em; opacity: 0.72; }
 .credit-name { font-family: "Oswald"; font-weight: 700; letter-spacing: 0.04em; }
-.credit-more { opacity: 0.85; }
+.credit-more { opacity: 0.95; }
+.credit-role2 { opacity: 0.72; }
 .show-title { font-weight: 700; }
 .show-sub { opacity: 0.8; }
 .show-next { opacity: 0.7; }
@@ -7569,6 +7570,48 @@ def cost_text(c: dict) -> str:
     n = f"{kwh:.{max(2, 1 - math.floor(math.log10(kwh)))}f}".replace(".", ",") if kwh > 0 else ""
     took = f"{int(t // 60)} min {t % 60:.0f} s" if t >= 60 else _secs(t)
     return " · ".join(x for x in (f"trvalo {took}" if t else "", f"spotřeba {n} kWh" if n else "") if x)
+
+
+# the Claude models that made the app and its Czech names (the user, 2026-12-24: "a dále hráli"): who wrote the program
+# by its git history, who translated by titles_who.json
+CAST = [("Claude Opus 5.5", "ruční překlad většiny názvů, programování"), ("Claude Fable 5.2", "ruční překlad názvů, programování"),
+        ("Claude Haiku", "každodenní automatický překlad nových názvů"), ("Claude Opus 5.6", "programování, tyto titulky"),
+        ("Claude Opus 4.8", "programování")]
+
+
+def credits_cast(rows: list) -> tuple[list, list, list]:
+    """The credits as a film's cast (the user, 2026-12-24), from (role, who) rows: (leads, supporting, others).
+    Each performer once, with all it did for this song: [(credit, "překlad názvu skladby a názvu alba")]. Leads: who
+    translated the song's name or made its cover; others: the Claude models not on the song itself [(name, what)]."""
+    cast: dict = {}
+    for role, c in rows:
+        sw = re.sub(r"realesr(gan)?-", "", c.get("sw", ""))
+        got = cast.setdefault((c.get("svc"), c.get("pc"), c.get("gpu"), sw), {"c": {**c, "sw": sw}, "did": [], "n": 0})
+        if got["n"]:  # (its time and energy for all of it; unknown for one part: not told)
+            for k in ("s", "wh"):
+                try:
+                    got["c"][k] = str(float(got["c"][k]) + float(c[k]))
+                except (KeyError, ValueError):
+                    got["c"].pop(k, None)
+        got["n"] += 1
+        got["did"].append(role)
+    lead, side = [], []
+    for got in cast.values():
+        did: list = []
+        for role in got["did"]:  # "překlad názvu skladby", "překlad názvu alba" -> "překlad názvu skladby a názvu alba"
+            verb, _, what = role.rpartition(" názvu ") if " názvu " in role else role.rpartition(" jména ")
+            what = role[len(verb) + 1:] if verb else ""
+            if verb and did and did[-1][0] == verb:
+                did[-1][1].append(what)
+            else:
+                did.append((verb or role, [what] if verb else []))
+        text = ", ".join(v + (" " + " a ".join(filter(None, (", ".join(w[:-1]), w[-1]))) if w else "") for v, w in did)
+        big = any("názvu skladby" in r or "obalu" in r for r in got["did"])
+        (lead if big else side).append((got["c"], text))
+    if not lead:
+        lead, side = side, []
+    on = " ".join(c.get("svc", "") for c, _ in lead + side)
+    return lead, side, [(n, did) for n, did in CAST if not re.search(re.escape(n) + r"(?![\d.])", on)]
 
 
 def _short_hw(name: str) -> str:
@@ -19519,14 +19562,14 @@ class Window(Adw.ApplicationWindow):
                 return
             hand = title_hand(key)
             c = {"svc": f"{title_model(key)} (Anthropic)"} if hand else titles_by().get(key)
-            if c:
-                out.append((role, c))
-        name("Překlad názvu skladby", info.get("title") or a.song)
-        name("Překlad názvu alba", info.get("album"))
-        name("Překlad jména skupiny", first_artist(info.get("artist") or a.artist_raw or ""))
+            if c:  # (by hand: the big tables; Haiku's are the daily job's)
+                out.append((("ruční " if hand and "Haiku" not in c["svc"] else "") + role, c))
+        name("překlad názvu skladby", info.get("title") or a.song)
+        name("překlad názvu alba", info.get("album"))
+        name("překlad jména skupiny", first_artist(info.get("artist") or a.artist_raw or ""))
         enh = getattr(a, "enhancer", None)
-        for kind, role in (("track", "Vylepšení obalu"), ("cover", "Vylepšení obalu"), ("show", "Vylepšení obrázku pořadu"),
-                           ("logo", "Vylepšení loga")):
+        for kind, role in (("track", "vylepšení obalu"), ("cover", "vylepšení obalu"), ("show", "vylepšení obrázku pořadu"),
+                           ("logo", "vylepšení loga")):
             c = enh.credit_for(kind) if enh else None
             if c and role not in seen:
                 seen.add(role)
@@ -19534,39 +19577,47 @@ class Window(Adw.ApplicationWindow):
         return out
 
     def _credits_fill(self, box, f: float) -> None:
-        rows = [(r, {**c, "sw": re.sub(r"realesr(gan)?-", "", c["sw"])} if c.get("sw") else c) for r, c in self._credits()]
-        if not rows:
+        lead, side, more = credits_cast(self._credits())
+        if not lead:
             return
-        def lab(text, scale, css, top=0):
-            at = Pango.AttrList()
-            at.insert(Pango.attr_scale_new(f * scale))
+        room = getattr(self, "_song_room", 0)
+
+        def lab(text, scale, css, top=0, line=False):
+            """A centred row; line: always one line (the user), smaller when it wouldn't fit."""
+            def sized(k):
+                at = Pango.AttrList()
+                at.insert(Pango.attr_scale_new(f * k))
+                return at
             w = Gtk.Label(label=GLib.markup_escape_text(text), use_markup=True, justify=Gtk.Justification.CENTER,
-                          halign=Gtk.Align.CENTER, wrap=css != "credit-role", attributes=at, margin_top=top)
+                          halign=Gtk.Align.CENTER, wrap=not line, attributes=sized(scale), margin_top=top)
             w.set_natural_wrap_mode(Gtk.NaturalWrapMode.NONE)  # (a second line only when it really doesn't fit)
             w.add_css_class(css)
             box.append(w)
-            return w
-        lab("Titulky", 1.0, "day-head", 14)
-        for role, c in rows:
-            lab(role.upper(), 0.72, "credit-role", 10)
-            if c.get("svc"):  # (the user: on one line; smaller when it wouldn't fit)
-                more = " · ".join(x for x in (c.get("sw", ""), f"zadal {c['pc']}" if c.get("pc") else "") if x)
-                text = c["svc"] + (" · " + more if more else "")
-                w = lab(text, 1.15, "credit-name")
-                w.set_wrap(False)
-                room = getattr(self, "_song_room", 0)
-                wide = w.get_layout().get_pixel_size()[0]
-                if room and wide > room:
-                    at = Pango.AttrList()
-                    at.insert(Pango.attr_scale_new(f * 1.15 * room / wide * 0.98))
-                    w.set_attributes(at)
-            else:
-                lab(c.get("pc") or "počítač", 1.15, "credit-name")
-                lab(" · ".join(x for x in (c.get("cpu"), c.get("ram")) if x), 0.85, "credit-more")
-                lab(" · ".join(x for x in (c.get("gpu") and f"grafika {c['gpu']}", c.get("sw")) if x) or "procesor",
-                    0.85, "credit-more")
-                if cost_text(c):
-                    lab(cost_text(c), 0.85, "credit-more")
+            wide = w.get_layout().get_pixel_size()[0] if line and room else 0
+            if wide > room:
+                w.set_attributes(sized(scale * room / wide * 0.98))
+        lab("Hráli", 1.0, "day-head", 14)
+        for head, cast in (("V hlavních rolích", lead), ("Ve vedlejších rolích", side)):
+            if cast:
+                lab(head.upper(), 0.8, "credit-role", 14, line=True)
+            for i, (c, did) in enumerate(cast):
+                name = c.get("svc") or c.get("pc") or "počítač"
+                lab(name, 1.15, "credit-name", 8 if i else 0, line=True)
+                lab(f"({did})", 0.85, "credit-more")
+                if c.get("svc"):
+                    rest = [" · ".join(x for x in (c.get("sw"), c.get("pc") and f"zadal {c['pc']}") if x)]
+                else:
+                    rest = [" · ".join(x for x in (c.get("cpu"), c.get("ram")) if x),
+                            " · ".join(x for x in (c.get("gpu") and f"grafika {c['gpu']}", c.get("sw")) if x) or "procesor"]
+                for text in (*rest, cost_text(c)):
+                    if text:
+                        lab(text, 0.78, "credit-role2")
+        if more:
+            lab("DÁLE HRÁLI", 0.8, "credit-role", 14, line=True)
+            lab("modely od Anthropicu", 0.78, "credit-role2")
+            for name, did in more:
+                lab(name, 1.0, "credit-name", 6, line=True)
+                lab(f"({did})", 0.85, "credit-more")
 
     def song_show(self, auto: bool = False) -> None:
         """Over the cover like the day's box; not over an open menu."""
