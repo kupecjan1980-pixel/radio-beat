@@ -66,6 +66,9 @@ For every name in the JSON list below give its natural Czech translation, the wa
   Lennon, Joe Cocker → Pepa Kokršpaněl. But a first name that is itself an English word is translated as the
   word first: Billy → Obušek, Jimmy → Páčidlo (Jimmy Page → Páčidlo Stránka), Bob → Splávek, Roger → Rozumím,
   Don → Obleč, Harry → Sužuj, Buddy → Kámoš.
+- A performer or band inside a longer name (best of, greatest hits, tribute, "feat.") is translated by the same rules
+  and put in the right case: The Very Best Of Sting And The Police → To nejlepší od pana Žihadla a Policie,
+  The Best Of Joe Cocker → To nejlepší od Pepy Kokršpaněla, Greatest Hits: The Mamas → Největší hity: Mámy.
 - Leave out additions like years, "(Live)", "(Remastered)", "- Single", "(Deluxe Edition)" in the Czech.
 - A name in another foreign language (German, French, Spanish...) is translated the same way (Lettres d'amour →
   Milostné dopisy); a place or a first name on its own gets its Czech form when that differs (Holland → Holandsko,

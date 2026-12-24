@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.92** (2026-12-24) Výběry a největší hity mají česky i jméno kapely, stejně jako u interpreta: To nejlepší od Polibku, Největší hity Alenky Bednářové, To nejlepší od Pepy Kokršpaněla… (167 názvů); nové názvy se tak překládají rovnou
+
 - **0.49.91** (2026-12-24) Alba se Stingem česky celá: To nejlepší od pana Žihadla a Policie; Zlatá pole – to nejlepší od pana Žihadla
 
 - **0.49.90** (2026-12-24) Titulky u skladby: Ren7000 vystupuje jako Ren7000 „Pan Mašinka“
