@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.83"
+APP_VERSION = "0.49.84"
 
 import collections
 import ctypes
@@ -17232,7 +17232,7 @@ class InfoStack(Gtk.Widget):
     ROW_MAX = 2.1  # a row no taller than this many times its part's usual line height
     WIDEN, SPREAD = 1.4, 0.6  # a short row fills the width: letters at most this much wider, the rest gaps between them
     # (at most this share of its height each: only a row of one or two letters stays narrower, in the middle)
-    LEAST = 0.085  # no row lower than this share of the width, if the room allows
+    LEAST = (0.12, 0.13, 0.1, 0.085)  # each part's rows no lower than this share of the width, if the room allows
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -17322,7 +17322,7 @@ class InfoStack(Gtk.Widget):
         texts = [t.upper() if i == 1 and beat else t for i, t in enumerate(texts)]
         gin, gout = w * self.GAP_IN, w * self.GAP_OUT
 
-        least = w * self.LEAST
+        least = [w * x for x in self.LEAST]
 
         def build(scale: float, shrink: float = 1.0):
             out, y = [], 0.0
@@ -17330,17 +17330,23 @@ class InfoStack(Gtk.Widget):
                 # the track info's parts ("Poprvé vydáno …", "Nahráno v …") each from a line of its own, without
                 # the dot between them
                 segs = [x.strip() for x in text.split(" · ")] if part == 3 else [text]
-                rows = [row for seg in segs if seg for row in self._part_lines(seg, part, w, self.PARTS[part][2] * scale, least)]
+                rows = [row for seg in segs if seg for row in self._part_lines(seg, part, w, self.PARTS[part][2] * scale, least[part])]
                 if not rows:
                     continue
                 if out:
                     y += gout - gin
-                for row in rows:
+                born = 0  # the lines of the first release's date: the more important, "Nahráno v …" no taller than them
+                if part == 3 and len(segs) > 1 and segs[0]:
+                    born = len(self._part_lines(segs[0], part, w, self.PARTS[part][2] * scale, least[part]))
+                low = float("inf")
+                for no, row in enumerate(rows):
                     lay, ink = self._lay(row, part, 100)
                     pt = 100 * w * shrink / max(1, ink.width) * 0.98
                     # a short row ("1", "Help!") as wide as the room would be a giant: no taller than a bit
                     # over its part's usual line (as the clock's one-digit day), widened to the full width instead
                     cap = self.PARTS[part][2] * scale * shrink * self.ROW_MAX
+                    if born and no >= born:
+                        cap = min(cap, low * 0.9)
                     capped = pt > 100 * cap / max(1, ink.height)
                     pt = min(pt, 100 * cap / max(1, ink.height))
                     lay, ink = self._lay(row, part, pt)
@@ -17353,6 +17359,8 @@ class InfoStack(Gtk.Widget):
                             lay, ink = self._lay(row, part, pt, min(gap, self.SPREAD * ink.height))
                     x = max(0.0, (w - ink.width * sx) / 2) if capped else 0.0  # (one still narrower: in the middle)
                     out.append((lay, ink, y, self.PARTS[part][3], x, sx))
+                    if no < born:
+                        low = min(low, ink.height)
                     y += ink.height + gin
             return out, y - gin if out else 0.0
 
@@ -17360,7 +17368,7 @@ class InfoStack(Gtk.Widget):
         lo, hi = 0.3, 12.0
         lines, tall = build(lo)
         if tall > h:  # (a long name in a low window: tiny lines after all)
-            least = 0.0
+            least = [0.0] * 4
             lines, tall = build(lo)
         for _ in range(14):
             mid = (lo + hi) / 2

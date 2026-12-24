@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.84** (2026-12-24) Údaje o skladbě: datum a rok vydání na dvou řádcích a větší než „Nahráno v …“; dlouhé názvy alb a kapel se zalomí, místo aby byly drobné
+
 - **0.49.83** (2026-12-24) Údaje o skladbě: každý řádek přes celou šířku (i krátká jména jako SLADE) a žádný už není drobný, dlouhý se raději zalomí
 
 - **0.49.82** (2026-12-24) Obaly: skladba se najde, i když rádio píše slova v závorce jinak nebo za název přidá značku PH (Breathless – Videos měla místo obalu fotku jiné kapely)
