@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.86"
+APP_VERSION = "0.49.87"
 
 import collections
 import ctypes
@@ -4794,7 +4794,7 @@ class Enhancer:
         try:
             with open(path[:-4] + ".txt") as f:
                 steps, who = steps_split(f.read())
-            return {**who, **steps_cost(cz_steps(steps))} if who else None
+            return {**(who or steps_guess(steps)), **steps_cost(cz_steps(steps))} if who or steps else None
         except OSError:
             return None
 
@@ -7547,6 +7547,22 @@ def steps_split(text: str) -> tuple[str, dict | None]:
         return head.strip(), None
 
 
+def steps_guess(text: str) -> dict:
+    """Who made a picture from before the credits (22 Dec 2026), by its notes: the card's highest clock and the CPU's
+    threads tell the home computers apart (every signed picture agrees). The XTX and the 5090 look alike there: untold."""
+    sw = "Real-ESRGAN realesrgan-x4plus" + ("-anime" if "x4plus-anime" in text else "") if "realesrgan" in text else ""
+    if re.search(r"z 2000 MHz|RENOIR", text):
+        who = {"pc": "Ren7000", "cpu": "AMD Ryzen 7 PRO 7730U", "ram": "64 GB DDR4 3200", "gpu": "AMD Radeon Vega 8"}
+    elif re.search(r"z 2900 MHz|PHOENIX|780M", text):
+        who = {"pc": "DeskMini", "cpu": "AMD Ryzen 7 8700G", "ram": "32 GB DDR5 6400", "gpu": "AMD Radeon 780M"}
+    elif "z 1801 MHz" in text:
+        who = {"pc": "Volta", "cpu": "Intel Xeon E5-2699A v4", "ram": "128 GB DDR4 2400", "gpu": "AMD Radeon VII"}
+    else:
+        m = re.search(r"z (\d+) vláken", text)
+        who = {"pc": "Neuvedený počítač"} | ({"cpu": f"procesor s {m.group(1)} vlákny"} if m else {})
+    return who | ({"sw": sw} if sw else {})
+
+
 def steps_cost(text: str) -> dict:
     """What a picture's steps took in all, off its notes: {"s": seconds, "wh": watt-hours} as text (a step says
     "27 s na GPU, …, 50 W"); no watts known: the time only."""
@@ -7557,6 +7573,8 @@ def steps_cost(text: str) -> dict:
         w = re.search(r"(?<![\d,])(\d+) W\b", text[m.end():at[i + 1].start() if i + 1 < len(at) else len(text)])
         secs += t
         wh += t * int(w.group(1)) / 3600 if w else 0
+    if not at:  # (the oldest notes: "zaostřeno za 0,1 s")
+        secs = sum(float(t.replace(",", ".")) for t in re.findall(r"\bza (\d+(?:[.,]\d+)?) s\b", text))
     return ({"s": f"{secs:.1f}"} if secs else {}) | ({"wh": f"{wh:.5f}"} if wh else {})
 
 
@@ -19570,7 +19588,8 @@ class Window(Adw.ApplicationWindow):
         enh = getattr(a, "enhancer", None)
         for kind, role in (("track", "vylepšení obalu"), ("cover", "vylepšení obalu"), ("show", "vylepšení obrázku pořadu"),
                            ("logo", "vylepšení loga")):
-            c = enh.credit_for(kind) if enh else None
+            here = {"track": a.track_view, "cover": a.cover_tex}.get(kind, True)  # (no cover now: not the last song's)
+            c = enh.credit_for(kind) if enh and here else None
             if c and role not in seen:
                 seen.add(role)
                 out.append((role, c))

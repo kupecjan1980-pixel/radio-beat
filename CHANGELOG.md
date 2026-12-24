@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.87** (2026-12-24) Titulky u skladby: kdo vylepšil obal, obrázek pořadu a logo je tam teď i u starších obrázků (počítač se pozná z poznámek), se všemi detaily: procesor, paměť, grafika, model, čas a kWh. Když skladba obal nemá, neukáže se autor toho minulého
+
 - **0.49.86** (2026-12-24) Titulky u skladby jako obsazení filmu: Hráli, V hlavních rolích, Ve vedlejších rolích a Dále hráli s modely od Anthropicu. Každý má v závorce, co dělal (ruční překlad, vylepšení obalu, programování…)
 
 - **0.49.85** (2026-12-24) Okno o skladbě: po 8 sekundách samo pomalu roluje dolů až po titulky, jako ve filmu. V titulcích je u počítače i jak dlouho to počítal a kolik kWh to spotřebovalo; překladač je na jednom řádku i s přesným modelem (např. Claude Opus 5.5)
