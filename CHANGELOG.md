@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.93** (2026-12-24) Server Rádia Beat: obrázky dělají dvě grafické karty najednou (Radeon VII a TITAN V) ze společné fronty; TITAN V je nechá druhé kartě, když počítá video nebo fotky
+
 - **0.49.92** (2026-12-24) Výběry a největší hity mají česky i jméno kapely, stejně jako u interpreta: To nejlepší od Polibku, Největší hity Alenky Bednářové, To nejlepší od Pepy Kokršpaněla… (167 názvů); nové názvy se tak překládají rovnou
 
 - **0.49.91** (2026-12-24) Alba se Stingem česky celá: To nejlepší od pana Žihadla a Policie; Zlatá pole – to nejlepší od pana Žihadla

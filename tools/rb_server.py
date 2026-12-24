@@ -10,12 +10,17 @@ result to the hub, where the waiting app fetches it. Off (or failing): the apps 
 Names: an app showing a name with no Czech asks the hub; while this server is on, the hub hands the name over and
 this server asks a local language model (llama.cpp on the Radeon VII, the same instructions the hub gives Claude).
 
+A second card (2026-12-24, the user: rather something than nothing): the same program again with --gpu "TITAN V"
+--llm "" and folders of its own (XDG_CACHE_HOME, XDG_DATA_HOME, TMPDIR: a starting Enhancer clears old temporary ones). Both take pictures from the hub's one queue, so
+each is made once. An NVIDIA card with a CUDA program on it (tapes, photos) takes none till that ends.
+
     rb_server.py --hub URL --token-file FILE [--app DIR] [--gpu NAME] [--llm URL]
 """
 import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -51,6 +56,57 @@ def hub(path: str, data: bytes | None = None, timeout: float = 60):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+# --- an NVIDIA card ------------------------------------------------------------------------------------------------
+NVIDIA = bool(re.search(r"nvidia|geforce|titan|quadro|rtx|gtx", a.gpu, re.I))
+
+
+def smi(query: str, *more: str) -> list[list[str]]:
+    """nvidia-smi's rows for --gpu's card."""
+    try:
+        out = subprocess.run(["nvidia-smi", query, "--format=csv,noheader,nounits", *more], capture_output=True,
+                             text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [[x.strip() for x in line.split(",")] for line in out.splitlines() if line.strip()]
+
+
+if NVIDIA:
+    NV_ID = next((r[0] for r in smi("--query-gpu=index,name") if a.gpu.lower() in r[1].lower()), "0")
+
+    class NvidiaWatch(rb.GpuWatch):
+        """The app's watch reads amdgpu's sensors (here: the other card's); this one asks nvidia-smi."""
+
+        def _loop(self) -> None:
+            self.dev = self.power = None
+            p = None
+            try:
+                p = subprocess.Popen(["nvidia-smi", "-i", NV_ID, "-lms", "200", "--format=csv,noheader,nounits",
+                                      "--query-gpu=utilization.gpu,clocks.gr,clocks.max.gr,power.draw"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                end = time.monotonic() + 3600
+                for line in p.stdout:
+                    if not self.run or time.monotonic() > end:
+                        break
+                    self._memory()
+                    try:
+                        busy, mhz, top, watts = (float(x) for x in line.split(","))
+                    except ValueError:
+                        continue
+                    self.busy.append(int(busy))
+                    self.watts.append(watts)
+                    self.top = max(self.top, int(top))
+                    if busy:
+                        self.mhz.append(int(mhz))
+            except OSError:
+                pass
+            finally:
+                if p:
+                    p.kill()
+                    p.wait()
+
+    rb.GpuWatch = NvidiaWatch
+
+
 # --- pictures ----------------------------------------------------------------------------------------------------
 enh = rb.Enhancer(on_status=lambda t: log("enhancer:", t), on_picture=lambda t, *_: log("picture:", t))
 enh.claim = enh.fetch = enh.verify = None  # (this one is the one asked for them: no asking around)
@@ -58,7 +114,6 @@ enh.claim = enh.fetch = enh.verify = None  # (this one is the one asked for them
 
 def pick_gpu():
     """The Vulkan device named --gpu (Real-ESRGAN numbers them in vulkaninfo's order)."""
-    import subprocess
     try:
         out = subprocess.run(["vulkaninfo", "--summary"], capture_output=True, text=True, timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
@@ -108,8 +163,15 @@ def make(name: str, meta: dict, data: bytes) -> bool:
 
 
 def vram_free() -> float | None:
-    """GB free on the AMD card the pictures are made on (amdgpu sysfs); None: not known (another make)."""
+    """GB free on the AMD card the pictures are made on (amdgpu sysfs; NVIDIA: nvidia-smi, and none while a CUDA
+    program works on it); None: not known (another make)."""
     import glob
+    if NVIDIA:
+        for row in smi("--query-compute-apps=pid,used_memory", "-i", NV_ID):
+            if row[-1].isdigit() and int(row[-1]) > 300:  # (MB; llama.cpp on the other card holds a few here too)
+                return 0.0
+        free = smi("--query-gpu=memory.free", "-i", NV_ID)
+        return float(free[0][0]) / 1024 if free else None
     for d in glob.glob("/sys/class/drm/card[0-9]*/device"):
         try:
             with open(f"{d}/vendor") as f:
