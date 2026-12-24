@@ -224,12 +224,19 @@ def names():
         if not todo:
             continue
         back = {v: k for k, v in todo.items()}
+        watch, began = rb.GpuWatch(), time.monotonic()
         try:
             got = ask_llm(list(todo.values()))
         except (OSError, ValueError, KeyError) as e:
             log(f"language model: {e}")
+            watch.run = False
             time.sleep(30)
             continue
+        watch.run = False
+        secs = (time.monotonic() - began) / len(todo)  # each name's part of the time and of what the card drew
+        cost = {"s": f"{secs:.1f}"}
+        if watch.watts:
+            cost["wh"] = f"{secs * sum(watch.watts) / len(watch.watts) / 3600:.5f}"
         out = {back[n]: cs for n, cs in got.items() if n in back and isinstance(cs, str)}
         for k in todo:  # (a name it left out twice: needs none)
             if k not in out:
@@ -237,11 +244,11 @@ def names():
                 if MISSED[k] >= 2:
                     out[k] = ""
         try:
-            hub("/radio-beat/v1/server/tr", json.dumps({"cs": out, "by": CREDIT}, ensure_ascii=False).encode(),
+            hub("/radio-beat/v1/server/tr", json.dumps({"cs": out, "by": {**CREDIT, **cost}}, ensure_ascii=False).encode(),
                 timeout=30).read()
         except OSError as e:
             log(f"hub (names): {e}")
-        log("names: " + "; ".join(f"{todo[k]} → {v or '–'}" for k, v in out.items())[:600])
+        log(f"names ({cost}): " + "; ".join(f"{todo[k]} → {v or '–'}" for k, v in out.items())[:600])
 
 
 pick_gpu()

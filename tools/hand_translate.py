@@ -83,13 +83,20 @@ def untranslated(rb) -> dict:
     return out
 
 
+MODEL = ["Claude Haiku"]  # which model answered ("Claude Haiku 5.5"), for the credits: titles_who.json
+
+
 def ask_claude(names: list) -> dict:
-    r = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence", "--output-format", "text"],
+    r = subprocess.run(["claude", "-p", "--model", "haiku", "--tools", "", "--no-session-persistence", "--output-format", "json"],
                        input=PROMPT + json.dumps(names, ensure_ascii=False), capture_output=True, text=True,
                        timeout=900, cwd="/tmp")
     if r.returncode != 0:
         raise RuntimeError(f"claude failed: {(r.stderr or r.stdout).strip()[-300:]}")
-    text = r.stdout.strip()
+    full = json.loads(r.stdout)
+    text = str(full.get("result") or "").strip()
+    used = re.match(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)", next(iter(full.get("modelUsage") or {}), ""))
+    if used:
+        MODEL[0] = f"Claude {used.group(1).title()} {used.group(2)}" + (f".{used.group(3)}" if used.group(3) else "")
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise RuntimeError(f"no JSON in the answer: {text[:200]}")
@@ -141,6 +148,13 @@ def main() -> int:
         return 0
     with open(path, "w", encoding="utf-8") as f:
         f.write(json.dumps(dict(sorted(table.items())), ensure_ascii=False, indent=0) + "\n")
+    who_path = os.path.join(REPO, "titles_who.json")
+    with open(who_path, encoding="utf-8") as f:
+        who = json.load(f)
+    mine = {rb.title_key(n) for n in answers}
+    who[MODEL[0]] = sorted(set(who.get(MODEL[0], [])) | {k for k in mine if table.get(k) and k not in rb.TITLES_CS})
+    with open(who_path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(who, ensure_ascii=False, indent=0) + "\n")
     # a new version: APP_VERSION +1, a CHANGELOG line, tag and release (like every Rádio Beat change)
     src_path = os.path.join(REPO, "radio_beat.py")
     src = open(src_path, encoding="utf-8").read()
@@ -156,7 +170,7 @@ def main() -> int:
             f"{added} nových písní, alb a kapel z historie dostalo český překlad"
             + (f", {empty} překlad nepotřebuje" if empty else "") + "\n\n")
     open(log_path, "w", encoding="utf-8").write(log[:first.start()] + line + log[first.start():])
-    git("add", "titles_cs.json", "radio_beat.py", "CHANGELOG.md")
+    git("add", "titles_cs.json", "titles_who.json", "radio_beat.py", "CHANGELOG.md")
     git("commit", "-q", "-m", f"{new}: {added} names translated automatically (daily Claude job)\n\n"
         "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
     git("tag", "-a", f"v{new}", "-m", f"Rádio Beat {new}")

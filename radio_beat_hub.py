@@ -92,7 +92,7 @@ def _credit_ok(c):
     """Who made something (the apps' credits): short strings of known keys only."""
     if not isinstance(c, dict):
         return None
-    c = {k: v.strip()[:80] for k, v in c.items() if k in ("pc", "cpu", "ram", "gpu", "sw", "svc") and isinstance(v, str)
+    c = {k: v.strip()[:80] for k, v in c.items() if k in ("pc", "cpu", "ram", "gpu", "sw", "svc", "s", "wh") and isinstance(v, str)
          and v.strip()}
     return c or None
 
@@ -552,11 +552,17 @@ class Hub:
                 return {"cs": out}
             self.tr_day = (day, n + len(todo))
             shown = list(todo.values())
+            credit = dict(CLAUDE_CREDIT)
             try:
-                r = subprocess.run([claude, "-p", "--model", TR_MODEL, "--tools", "", "--no-session-persistence", "--output-format", "text"],
+                r = subprocess.run([claude, "-p", "--model", TR_MODEL, "--tools", "", "--no-session-persistence", "--output-format", "json"],
                                    input=TR_PROMPT + json.dumps(shown, ensure_ascii=False), capture_output=True,
                                    text=True, timeout=240, cwd="/tmp")
-                m = re.search(r"\{.*\}", r.stdout, re.S)
+                full = json.loads(r.stdout) if r.returncode == 0 else {}
+                used = re.match(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)", next(iter(full.get("modelUsage") or {}), ""))
+                if used:  # (the model by name, for the credits: "Claude Haiku 5.5 (Anthropic)")
+                    credit["svc"] = (f"Claude {used.group(1).title()} {used.group(2)}"
+                                     + (f".{used.group(3)}" if used.group(3) else "") + " (Anthropic)")
+                m = re.search(r"\{.*\}", str(full.get("result") or ""), re.S)
                 got = json.loads(m.group(0)) if r.returncode == 0 and m else {}
             except (OSError, ValueError, subprocess.SubprocessError) as e:
                 print(f"translate: {e}", flush=True)
@@ -572,7 +578,7 @@ class Hub:
                 out[back[name]] = cs
                 (new.append([back[name], cs]) if cs else none.append(back[name]))
             if new:
-                self.put_titles(new, CLAUDE_CREDIT)
+                self.put_titles(new, credit)
             with self.lock, self.db:
                 self.db.executemany("INSERT OR REPLACE INTO tr_none VALUES (?, ?)", [(k, time.time()) for k in none])
             print(f"translate: {len(shown)} asked, {len(new)} translated, {len(none)} need none", flush=True)

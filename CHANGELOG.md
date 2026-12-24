@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.85** (2026-12-24) Okno o skladbě: po 8 sekundách samo pomalu roluje dolů až po titulky, jako ve filmu. V titulcích je u počítače i jak dlouho to počítal a kolik kWh to spotřebovalo; překladač je na jednom řádku i s přesným modelem (např. Claude Opus 5.5)
+
 - **0.49.84** (2026-12-24) Údaje o skladbě: datum a rok vydání na dvou řádcích a větší než „Nahráno v …“; dlouhé názvy alb a kapel se zalomí, místo aby byly drobné
 
 - **0.49.83** (2026-12-24) Údaje o skladbě: každý řádek přes celou šířku (i krátká jména jako SLADE) a žádný už není drobný, dlouhý se raději zalomí

@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.84"
+APP_VERSION = "0.49.85"
 
 import collections
 import ctypes
@@ -1756,6 +1756,12 @@ try:
         TITLES_CS = json.load(_f)
 except (OSError, ValueError):
     TITLES_CS = {}
+TITLES_WHO: dict = {}  # name -> the Claude model that translated it (titles_who.json; not in it: the one most are by)
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "titles_who.json"), encoding="utf-8") as _f:
+        TITLES_WHO = {k: m for m, names in json.load(_f).items() for k in names}
+except (OSError, ValueError, AttributeError):
+    TITLES_WHO = {}
 ENGLISH_HINT = re.compile(r"\b(the|of|for|you|your|and|with|is|it's|don't|can't|love|night|all|are|was|what|when|"
                           r"this|that|heart|world|from|never|who|will|like|girl|blues|road|black|dream)\b|"
                           r"\b\w{2,}in'(?!\w)")
@@ -1851,7 +1857,7 @@ def title_credit(key: str, credit: dict | None, save: bool = True) -> None:
     """Remember who translated a name (the first one known stays)."""
     credit = credit_ok(credit)
     by = titles_by()
-    if not credit or by.get(key):
+    if not credit or (by.get(key) and (by[key].get("s") or not credit.get("s"))):  # (one that says how long: better)
         return
     by[key] = credit
     if save:
@@ -1882,7 +1888,8 @@ def titles_merge(rows) -> int:
     for r in rows if isinstance(rows, list) else []:
         if (isinstance(r, list) and len(r) in (2, 3) and all(isinstance(x, str) for x in r[:2]) and 0 < len(r[0]) <= 200
                 and 0 < len(r[1]) <= 300 and r[0].isascii() and r[0] not in TITLES_CS):
-            if len(r) == 3 and credit_ok(r[2]) and got.get(r[0], r[1]) == r[1] and not titles_by().get(r[0]):
+            if len(r) == 3 and credit_ok(r[2]) and got.get(r[0], r[1]) == r[1] and (
+                    not titles_by().get(r[0]) or (credit_ok(r[2]).get("s") and not titles_by()[r[0]].get("s"))):
                 title_credit(r[0], r[2], save=False)
                 by += 1
             if not got.get(r[0]):
@@ -1916,6 +1923,14 @@ def title_hand(key: str):
             if v or norm(k) not in _titles_loose:
                 _titles_loose[norm(k)] = v
     return _titles_loose.get(norm(key))
+
+
+def title_model(key: str) -> str:
+    """The Claude model a name of titles_cs.json is by ("Claude Fable 5.2"), found as title_hand finds the name."""
+    if key not in TITLES_CS:
+        n = norm(key)
+        key = next((k for k, v in TITLES_CS.items() if v and norm(k) == n), key)
+    return TITLES_WHO.get(key, "Claude Opus 5.5")
 
 
 def _about_cache_get(key: str):
@@ -4778,7 +4793,8 @@ class Enhancer:
             return None
         try:
             with open(path[:-4] + ".txt") as f:
-                return steps_split(f.read())[1]
+                steps, who = steps_split(f.read())
+            return {**who, **steps_cost(cz_steps(steps))} if who else None
         except OSError:
             return None
 
@@ -7511,7 +7527,7 @@ def credit_ok(c) -> dict | None:
     """A credit from another computer, checked (short strings only)."""
     if not isinstance(c, dict):
         return None
-    c = {k: v.strip()[:80] for k, v in c.items() if k in ("pc", "cpu", "ram", "gpu", "sw", "svc") and isinstance(v, str)
+    c = {k: v.strip()[:80] for k, v in c.items() if k in ("pc", "cpu", "ram", "gpu", "sw", "svc", "s", "wh") and isinstance(v, str)
          and v.strip()}
     return c or None
 
@@ -7528,6 +7544,31 @@ def steps_split(text: str) -> tuple[str, dict | None]:
         return head.strip(), credit_ok(json.loads(tail)) if tail else None
     except ValueError:
         return head.strip(), None
+
+
+def steps_cost(text: str) -> dict:
+    """What a picture's steps took in all, off its notes: {"s": seconds, "wh": watt-hours} as text (a step says
+    "27 s na GPU, …, 50 W"); no watts known: the time only."""
+    at = list(re.finditer(r"(\d+(?:[.,]\d+)?) s na (?:GPU|CPU|NPU)", text))
+    secs = wh = 0.0
+    for i, m in enumerate(at):
+        t = float(m.group(1).replace(",", "."))
+        w = re.search(r"(?<![\d,])(\d+) W\b", text[m.end():at[i + 1].start() if i + 1 < len(at) else len(text)])
+        secs += t
+        wh += t * int(w.group(1)) / 3600 if w else 0
+    return ({"s": f"{secs:.1f}"} if secs else {}) | ({"wh": f"{wh:.5f}"} if wh else {})
+
+
+def cost_text(c: dict) -> str:
+    """The credits' last line: "trvalo 35 s · spotřeba 0,00042 kWh"; "" when it wasn't measured."""
+    try:
+        t, wh = float(c.get("s") or 0), float(c.get("wh") or 0)
+    except ValueError:
+        return ""
+    kwh = wh / 1000
+    n = f"{kwh:.{max(2, 1 - math.floor(math.log10(kwh)))}f}".replace(".", ",") if kwh > 0 else ""
+    took = f"{int(t // 60)} min {t % 60:.0f} s" if t >= 60 else _secs(t)
+    return " · ".join(x for x in (f"trvalo {took}" if t else "", f"spotřeba {n} kWh" if n else "") if x)
 
 
 def _short_hw(name: str) -> str:
@@ -17601,8 +17642,11 @@ class Pager:
 
     ALL: list = []  # every box's pager (the idle close asks how long its pages take)
 
-    def __init__(self, pop, scroll):
-        self.pop, self.scroll = pop, scroll
+    ROLL_WAIT, ROLL_PAGE = 8.0, 28.0  # rolling (the song's box, the user: after a while roll down, like a film's
+    # credits): s it stands first; s a boxful takes to pass (slow enough to read)
+
+    def __init__(self, pop, scroll, roll=False):
+        self.pop, self.scroll, self.roll = pop, scroll, roll
         Pager.ALL.append(self)
         self.key = None  # what the contents are: the same ones go on, others start at the top
         self.from_top = False  # always from the top (the Moon box: the user wants it whole from the start)
@@ -17631,6 +17675,8 @@ class Pager:
         end = max(0.0, adj.get_upper() - page)
         if page <= 1 or end <= 1:
             return 0.0
+        if self.roll:
+            return self.ROLL_WAIT + end / page * self.ROLL_PAGE + 10.0
         pages = 1 + math.ceil(end / (page * 0.9))
         shows = sum(max(0.0, a.anim_seconds() - self.HOLD) for a in self._shows())
         return pages * self.HOLD + shows + (pages - 1) * self.SLIDE + 1.0
@@ -17713,6 +17759,19 @@ class Pager:
             self._page_began(page)
         if not self._slide and abs(adj.get_value() - min(self._at, end)) > 0.6:
             adj.set_value(min(self._at, end))  # (the contents filled anew under it: back where it was)
+        if self.roll:  # after a while down, slowly and evenly, to the end; opened again: on from where it was
+            if self._slide is None:
+                if now - self._since >= self.ROLL_WAIT and self._at < end:
+                    self._slide = now
+            else:
+                self._at = min(end, self._at + min(0.1, now - self._slide) * page / self.ROLL_PAGE)
+                self._slide = now
+                _native, k = _screen_scale(self.scroll)
+                adj.set_value(round(self._at * k) / k)
+                if self._at >= end:
+                    self._slide, self._since = None, now
+            self.next = 0.0 if self._at >= end - 1 else self._at
+            return GLib.SOURCE_CONTINUE
         if self._slide:
             t0, a, b = self._slide
             f = min(1.0, (now - t0) / self.SLIDE)
@@ -18643,7 +18702,7 @@ class Window(Adw.ApplicationWindow):
         self.info.add_controller(over)
         GLib.timeout_add_seconds(self.SONG_AUTO[0], self._song_auto)
         self.names_pager = Pager(self.names_pop, self.names_scroll)
-        self.song_pager = Pager(self.song_pop, self.song_scroll)
+        self.song_pager = Pager(self.song_pop, self.song_scroll, roll=True)
         hover = Gtk.EventControllerMotion()  # the mouse on the names: their box, like the day's on the date
         hover.connect("enter", lambda *_: self.names_pop.get_visible() or self._by_mouse(self.names_pop, self.names_show))
         hover.connect("leave", lambda *_: self.names_pop.popdown())
@@ -19459,7 +19518,7 @@ class Window(Adw.ApplicationWindow):
             if not key or not a.title_cs(title, ask=False):
                 return
             hand = title_hand(key)
-            c = {"svc": "Claude (Anthropic)", "sw": "přeloženo ručně"} if hand else titles_by().get(key)
+            c = {"svc": f"{title_model(key)} (Anthropic)"} if hand else titles_by().get(key)
             if c:
                 out.append((role, c))
         name("Překlad názvu skladby", info.get("title") or a.song)
@@ -19482,21 +19541,32 @@ class Window(Adw.ApplicationWindow):
             at = Pango.AttrList()
             at.insert(Pango.attr_scale_new(f * scale))
             w = Gtk.Label(label=GLib.markup_escape_text(text), use_markup=True, justify=Gtk.Justification.CENTER,
-                          halign=Gtk.Align.CENTER, wrap=True, attributes=at, margin_top=top)
+                          halign=Gtk.Align.CENTER, wrap=css != "credit-role", attributes=at, margin_top=top)
+            w.set_natural_wrap_mode(Gtk.NaturalWrapMode.NONE)  # (a second line only when it really doesn't fit)
             w.add_css_class(css)
             box.append(w)
+            return w
         lab("Titulky", 1.0, "day-head", 14)
         for role, c in rows:
             lab(role.upper(), 0.72, "credit-role", 10)
-            if c.get("svc"):
-                lab(c["svc"], 1.15, "credit-name")
-                lab(" · ".join(x for x in (c.get("sw", ""), f"zadal {c['pc']}" if c.get("pc") else "") if x), 0.85,
-                    "credit-more")
+            if c.get("svc"):  # (the user: on one line; smaller when it wouldn't fit)
+                more = " · ".join(x for x in (c.get("sw", ""), f"zadal {c['pc']}" if c.get("pc") else "") if x)
+                text = c["svc"] + (" · " + more if more else "")
+                w = lab(text, 1.15, "credit-name")
+                w.set_wrap(False)
+                room = getattr(self, "_song_room", 0)
+                wide = w.get_layout().get_pixel_size()[0]
+                if room and wide > room:
+                    at = Pango.AttrList()
+                    at.insert(Pango.attr_scale_new(f * 1.15 * room / wide * 0.98))
+                    w.set_attributes(at)
             else:
                 lab(c.get("pc") or "počítač", 1.15, "credit-name")
                 lab(" · ".join(x for x in (c.get("cpu"), c.get("ram")) if x), 0.85, "credit-more")
                 lab(" · ".join(x for x in (c.get("gpu") and f"grafika {c['gpu']}", c.get("sw")) if x) or "procesor",
                     0.85, "credit-more")
+                if cost_text(c):
+                    lab(cost_text(c), 0.85, "credit-more")
 
     def song_show(self, auto: bool = False) -> None:
         """Over the cover like the day's box; not over an open menu."""
@@ -19506,15 +19576,18 @@ class Window(Adw.ApplicationWindow):
         if not area:
             return
         OPEN_PROFILE.start("okna o skladbě", self)
+        if not auto:
+            self._moved_at = time.monotonic()  # (its time to roll to the end counts from now)
         self.day_pop.popdown()
         self.names_pop.popdown()
         self.sky_pop.popdown()
         if getattr(self, "_day_text_f", None) is None:
             self._day_fill()
             self._day_fit(round(area[2]), round(area[3]))
+        x, y, w, h = (round(v) for v in area)
+        self._song_room = w - 2 * int(28 * max(1.0, self._scale)) - 8  # px a line may take
         self._song_fill()
         glass = self.song_pop.get_child()
-        x, y, w, h = (round(v) for v in area)
         glass.set_size_request(w, h)
         glass.radius = 28 * max(1.0, self._scale)
         r = int(glass.radius)
