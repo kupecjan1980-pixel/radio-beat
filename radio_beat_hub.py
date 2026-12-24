@@ -33,7 +33,7 @@ BODY_MAX = 4 << 20  # a list of plays or song info at most
 PAGE = 2000  # rows per answer
 SAME = 1800  # s: the same song this close in time is the same play (as the app's History.SAME)
 COVER_HOSTS = re.compile(r"^https://([a-z0-9-]+\.)*(dzcdn\.net|mzstatic\.com|ytimg\.com|deezer\.com|"
-                         r"apple\.com|googleusercontent\.com|radiobeat\.cz)/", re.I)
+                         r"apple\.com|googleusercontent\.com|radiobeat\.cz|coverartarchive\.org)/", re.I)
 LOG_MAX = 256 << 10  # bytes of a computer's log kept (its newest part); never served back over the internet
 SHOT_MAX = 12 << 20  # bytes of a window's picture at most
 LOGS_MAX = 40  # computers' logs at most (the oldest dropped)
@@ -150,6 +150,8 @@ class Hub:
             CREATE TABLE IF NOT EXISTS tr_none (name TEXT PRIMARY KEY, at REAL);
             CREATE TABLE IF NOT EXISTS computers (name TEXT PRIMARY KEY, score REAL, cpu TEXT, gpu TEXT, seen REAL);
         """)
+        self.db.execute("UPDATE songinfo SET cover = NULL WHERE cover LIKE '%/hqdefault.jpg'")  # (small stills, before 24 Dec 2026)
+        self.db.commit()
         try:  # 22 Dec 2026: who translated a name (the credits: the server's model, Claude, an app's DeepL)
             self.db.execute("ALTER TABLE titles ADD COLUMN by TEXT")
         except sqlite3.OperationalError:
@@ -404,7 +406,8 @@ class Hub:
         return (x is None and may_be_none) or (isinstance(x, str) and len(x) <= n)
 
     def _cover(self, c):
-        return c if isinstance(c, str) and COVER_HOSTS.match(c) and len(c) <= 500 else None
+        # (24 Dec 2026: no small YouTube stills; the apps look for a better picture)
+        return c if isinstance(c, str) and COVER_HOSTS.match(c) and len(c) <= 500 and not c.endswith("/hqdefault.jpg") else None
 
     def get_plays(self, since: int) -> dict:
         with self.lock:

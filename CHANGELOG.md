@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.88** (2026-12-24) Obaly jen v dobré kvalitě: malé náhledy z YouTube (480 bodů) se už nepoužívají, místo nich obal desky z Cover Art Archive, ostrý snímek z videa nebo fotka kapely, jinak logo rádia. „Rockové Vánoce - Alkehol - Skleničky“ se pozná jako Alkehol – Skleničky a samotná pomlčka v názvu se už neroztáhne na bílý obdélník
+
 - **0.49.87** (2026-12-24) Titulky u skladby: kdo vylepšil obal, obrázek pořadu a logo je tam teď i u starších obrázků (počítač se pozná z poznámek), se všemi detaily: procesor, paměť, grafika, model, čas a kWh. Když skladba obal nemá, neukáže se autor toho minulého
 
 - **0.49.86** (2026-12-24) Titulky u skladby jako obsazení filmu: Hráli, V hlavních rolích, Ve vedlejších rolích a Dále hráli s modely od Anthropicu. Každý má v závorce, co dělal (ruční překlad, vylepšení obalu, programování…)

@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.87"
+APP_VERSION = "0.49.88"
 
 import collections
 import ctypes
@@ -760,10 +760,17 @@ def first_artist(artist: str) -> str:
     return re.split(r"\s+(?:&|feat\.?|ft\.?|x|a|and)\s+|,|\s+/\s*|\s*/\s+", artist, flags=re.I)[0].strip()
 
 
+# a record of many artists named before the artist ("Rockové Vánoce - Alkehol - Skleničky")
+SAMPLER = re.compile(r"(rockov\w+|beatov\w+|metalov\w+|punkov\w+) v[aá]noce( \d{4})?|v[aá]noce|christmas|various( artists)?|"
+                     r"r[uů]zn[ií]( interpreti| um[eě]lci)?|v\.? ?a\.?|sampler|kompilace", re.I)
+
+
 def split_title(icy: str) -> tuple[str, str] | None:
     if " - " not in icy:
         return None
     artist, song = icy.split(" - ", 1)
+    if " - " in song and SAMPLER.fullmatch(artist.strip()):
+        artist, song = song.split(" - ", 1)
     return (artist.strip(), song.strip()) if artist.strip() and song.strip() else None
 
 
@@ -925,10 +932,18 @@ def lookup(artist: str, song: str) -> dict | None:
         pass
     if best_score >= 3:
         return best
-    # not on Deezer or iTunes: a YouTube video of the song itself, else at least the artist's photo
+    # not on Deezer or iTunes: the record's cover from the Cover Art Archive, a YouTube video of the song itself (a
+    # sharp still only), else at least the artist's photo
+    box: list = []  # (both at once; MusicBrainz is overloaded at times, 24 Dec 2026: 30 s, so not waited for long)
+    ask = threading.Thread(target=lambda: box.append(archive_cover(artist, song)), daemon=True)
+    ask.start()
     video = youtube_song(artist, song)
-    if video:
+    ask.join(6)
+    if box and box[0]:
+        return box[0]
+    if video and video["cover"]:
         return video
+    names = {k: video[k] for k in ("artist", "title")} if video else {}
     try:
         for x in _json(f"https://api.deezer.com/search/artist?q={urllib.parse.quote(first_artist(artist))}&limit=5"
                        ).get("data", []):
@@ -936,10 +951,59 @@ def lookup(artist: str, song: str) -> dict | None:
                     and not re.search(r"/artist/(d41d8cd98f00b204e9800998ecf8427e)?/", x["picture_xl"]):
                 # (no photo: Deezer's grey placeholder, an empty name's hash)
                 return {"artist": x["name"], "title": song, "album": None, "cover": x["picture_xl"],
-                        "artist_photo": True}
+                        "artist_photo": True} | names
     except (OSError, ValueError, KeyError):
         pass
-    return youtube_artist(artist, song)
+    photo = youtube_artist(artist, song)
+    return photo | names if photo else video
+
+
+SHARP = 500  # px: a picture whose shorter side has less isn't shown big (the user, 2026-12-24: "tyhle low res
+# nepoužívej"): enlarged by the AI its small print and logos come out as scribble
+
+
+def sharp_enough(data: bytes | None) -> bytes | None:
+    """The picture, or None when it's too small for the screen (the station's logo shows then)."""
+    if not data:
+        return None
+    from gi.repository import GdkPixbuf
+    try:
+        loader = GdkPixbuf.PixbufLoader()
+        loader.write(data)
+        loader.close()
+        pb = loader.get_pixbuf()
+        return data if min(pb.get_width(), pb.get_height()) >= SHARP else None
+    except (GLib.Error, AttributeError):
+        return None
+
+
+def archive_cover(artist: str, song: str) -> dict | None:
+    """The song's record at MusicBrainz with a cover in the Cover Art Archive (up to 1200 px), the oldest first."""
+    a, t = _key(first_artist(artist)), _key(song)
+    if not a or not t:
+        return None
+    q = urllib.parse.quote(f'recording:"{song}" AND artist:"{first_artist(artist)}"')
+    groups: dict = {}
+    for rec in (_mb(f"/recording?query={q}&fmt=json&limit=15") or {}).get("recordings", []):
+        who = [c.get("name", "") for c in rec.get("artist-credit", []) if isinstance(c, dict)]
+        if _key(rec.get("title") or "") != t or not who or _key(who[0]) != a:
+            continue
+        for rel in rec.get("releases", []):
+            g = rel.get("release-group") or {}
+            if not g.get("id") or rel.get("status", "Official") != "Official":
+                continue
+            mix = "Compilation" in (g.get("secondary-types") or [])  # (the record itself before a best of)
+            rank = (mix, rel.get("date") or "9999")
+            if g["id"] not in groups or rank < groups[g["id"]][0]:
+                groups[g["id"]] = (rank, rel.get("title"), rec.get("title"), who[0])
+    for gid, (_, album, title, name) in sorted(groups.items(), key=lambda x: x[1][0])[:3]:
+        url = f"https://coverartarchive.org/release-group/{gid}/front-1200"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": MB_UA}), timeout=7):
+                return {"artist": name, "title": title, "album": album, "cover": url}
+        except OSError:
+            continue
+    return None
 
 
 def _youtube(query: str) -> list[dict]:
@@ -975,14 +1039,14 @@ def _youtube(query: str) -> list[dict]:
     return out
 
 
-def _video_thumb(vid: str) -> str:
-    """A video's biggest still: maxres (no black bars) when it has one, else the 480 px one."""
+def _video_thumb(vid: str) -> str | None:
+    """A video's big still (1280 px); None when it only has the 480 px one: too small for the screen."""
     url = f"https://i.ytimg.com/vi/{vid}/maxresdefault.jpg"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=8):
             return url
     except OSError:
-        return f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+        return None
 
 
 def proper_names(artist: str, song: str, info: dict | None) -> tuple[str | None, str | None]:
@@ -1029,8 +1093,9 @@ def youtube_song(artist: str, song: str) -> dict | None:
     a, t = _key(first_artist(artist)), _key(song)
     if not a:
         return None
+    fit = []  # the song's videos, the best match first
     for v in _youtube(f"{first_artist(artist)} {song}"):
-        if v["kind"] != "video" or not v["id"]:
+        if v["kind"] != "video" or not v["id"] or re.search(r"backing track|karaoke", v["title"], re.I):
             continue
         both = _key(v["title"] + " " + v["owner"])
         name = _key(re.split(r"\s[-–|]\s", v["title"])[-1]) if re.search(r"\s[-–|]\s", v["title"]) else _key(v["title"])
@@ -1040,9 +1105,15 @@ def youtube_song(artist: str, song: str) -> dict | None:
             shown_t = next((x for x in parts if _key(x) == t), song)
             shown_a = next((x for x in parts + [v["owner"].removesuffix(" - Topic")] if _key(x) == a),
                            first_artist(artist))
-            return {"artist": shown_a, "title": shown_t, "album": None, "cover": _video_thumb(v["id"]),
-                    "youtube": True}
-    return None
+            got = {"artist": shown_a, "title": shown_t, "album": None, "cover": None, "youtube": True}
+            fit.append((v["id"], got))
+    if not fit:
+        return None
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6) as pool:
+        stills = list(pool.map(_video_thumb, [v for v, _ in fit[:6]]))
+    # the first with a sharp still; none: the names only
+    return next(({**got, "cover": url} for (_, got), url in zip(fit, stills) if url), fit[0][1])
 
 
 def youtube_artist(artist: str, song: str) -> dict | None:
@@ -1058,8 +1129,9 @@ def youtube_artist(artist: str, song: str) -> dict | None:
                     "cover": ("https:" + thumb) if thumb.startswith("//") else thumb, "artist_photo": True}
     for v in found:
         if v["kind"] == "video" and v["id"] and (_key(v["owner"]) == a or _key(v["title"]).startswith(a)):
-            return {"artist": first_artist(artist), "title": song, "album": None, "cover": _video_thumb(v["id"]),
-                    "artist_photo": True}
+            still = _video_thumb(v["id"])
+            if still:
+                return {"artist": first_artist(artist), "title": song, "album": None, "cover": still, "artist_photo": True}
     return None
 
 
@@ -2202,6 +2274,8 @@ class History:
                 self.db.execute("ALTER TABLE plays ADD COLUMN cover TEXT")  # its picture ("": none found)
             if "facts" not in cols:
                 self.db.execute("ALTER TABLE plays ADD COLUMN facts TEXT")  # first release, where ("": none)
+            # videos' small stills from before 0.49.88: a better picture is looked for when the song is next listed
+            self.db.execute("UPDATE plays SET cover = NULL WHERE cover LIKE '%/hqdefault.jpg'")
             if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:  # once: a song logged twice (the app
                 kept: dict = {}                                             # restarted during it) kept once
                 gone = []
@@ -2419,8 +2493,8 @@ class History:
                     if len(r) == 8 and (r[6] or r[7]):  # its proper names
                         self.db.execute("INSERT OR IGNORE INTO names VALUES (lower(?), lower(?), ?, ?)",
                                         (artist, title, r[6], r[7]))
-                    if cover and not cover.startswith("https://"):
-                        cover = None
+                    if cover and (not cover.startswith("https://") or cover.endswith("/hqdefault.jpg")):
+                        cover = None  # (a video's small still: a better picture is looked for)
                     song = "lower(artist) = ? AND lower(title) = ?"
                     c = self.db.total_changes
                     if cover is not None:
@@ -17393,7 +17467,12 @@ class InfoStack(Gtk.Widget):
     def _part_lines(self, text: str, part: int, w: float, target: float, least: float = 0.0) -> list:
         """A part's text in lines as wide as `w`, as many as bring each line's height nearest `target`;
         none lower than `least` (a long line is broken in two rather than made tiny beside the others)."""
-        words = text.split()
+        words = []
+        for x in text.split():  # (a lone dash is no word: on a line of its own it filled the width, a white block)
+            if words and not re.search(r"\w", x):
+                words[-1] += " " + x
+            else:
+                words.append(x)
         if not words:
             return []
         widths = [self._lay(x, part, 100)[1].width for x in words]
@@ -17402,6 +17481,7 @@ class InfoStack(Gtk.Widget):
         for n in range(1, min(len(words), 8) + 1):
             cuts = [0] + self._split(widths, space, n) + [len(words)]
             rows = [" ".join(words[a:b]) for a, b in zip(cuts, cuts[1:])]
+            rows = [re.sub(r"\s+[-–—/|]+$", "", x) or x for x in rows]  # (no dash at a line's end)
             hs = []
             for row in rows:
                 ink = self._lay(row, part, 100)[1]
@@ -22715,7 +22795,7 @@ class App(Adw.Application):
                         self.orig_tex["track"], self.upscale_src["track"] = tv["tex"], (key, data)
                         self._enhance("track")
                 return False
-            threading.Thread(target=lambda: GLib.idle_add(got, square_cover(fetch(row["cover"]))), daemon=True).start()
+            threading.Thread(target=lambda: GLib.idle_add(got, square_cover(sharp_enough(fetch(row["cover"])))), daemon=True).start()
         if not (t and (t["artist"], t["title"]) == (row["artist"], row["title"]) and t["state"] != "failed"):
             self.play_song(row["artist"], row["title"])  # (already playing or paused: left as it is)
         self.update()
@@ -24311,7 +24391,7 @@ class App(Adw.Application):
                 info["title"] = marked + (note.group(0) if note else "")
         if info:  # its proper spelling, for HRÁLO
             self.db.set_names(first_artist(artist), song, *proper_names(first_artist(artist), song, info))
-        data = square_cover(fetch(info["cover"])) if info and info.get("cover") else None
+        data = square_cover(sharp_enough(fetch(info["cover"]))) if info and info.get("cover") else None
         GLib.idle_add(self._looked_up, lid, info, data)
         facts = track_facts(artist, song, info)
         self.db.set_facts(first_artist(artist), song, facts)  # HRÁLO shows it too
