@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.88"
+APP_VERSION = "0.49.89"
 
 import collections
 import ctypes
@@ -897,9 +897,50 @@ def small_cover(url: str) -> str:
     return re.sub(r"/\d+x\d+-", "/250x250-", url) if "dzcdn" in url else re.sub(r"\d+x\d+bb", "300x300bb", url)
 
 
+# records no music service has, found by hand: (album, year, its cover: the first address that answers, {title: (artist,
+# the studio it was recorded in)}). Rockové Vánoce: T Production 2009, off its back cover (the user: "ten se sobem")
+RECORDS = [("Rockové Vánoce", "2009", ("https://cdn.aukro.cz/images/sk1591019167853/cd-rockove-vanoce-papirovy-obal-77555860.jpeg",
+                                       "https://www.hvezda.cz/fotky34393/fotos/_vyr_986102552ce1a6b482ba5e9ae3db46461278a--mm1000x1000.jpg"), {
+    "Den přeslavný jest k nám přišel": ("Funkce šroubu", "Hacienda"),
+    "My tři králové": ("Miloš Dodo Doležal & Tina Doležalová", "Hacienda"),
+    "Skleničky": ("Alkehol", "ČNSO No. 2 Blue Velvet"),
+    "Pásli ovce valaši": ("Pop-porn", "Hacienda"),
+    "Dobrý král Václav": ("Pork soda", "Hacienda"),
+    "Narodil se Kristus pán": ("Psychoradio", "Hacienda"),
+    "Veselé vánoční hody": ("Lucie Roubíčková & V.A.R.", "Hacienda"),
+    "Hříbě s rolničkou": ("Evarest", "Exit Point"),
+    "Jak si krásné neviňátko": ("Viktor Dyk", "Kolda"),
+    "Chtíc, aby spal": ("Ladislav Křížek", "Kreyson"),
+    "Hvězda": ("Honza Toužimský", "Kamarád"),
+    "Půjdem spolu do Betléma": ("Doctor P.P.", "ČNSO No. 2 Blue Velvet"),
+    "Vánoce za dveřmi": ("Filip Daniel", "B.O.S.S. Maršovice"),
+    "Byla cesta, byla ušlapaná": ("Zuzana Kolářová & Ivana Jirešová", "Kolda"),
+    "Vánoce - to je ta pravá chvíle": ("Czech Christmas Rock Band", "Hacienda"),
+})]
+
+
+def by_hand(artist: str, song: str) -> dict | None:
+    """A song of RECORDS, however the stream spells it (without its marks, one of two artists)."""
+    a, t = re.sub(r"^lada(?=krizek)", "ladislav", _key(first_artist(artist))), _key(song)
+    for album, year, covers, songs in RECORDS:
+        for title, (who, studio) in songs.items():
+            if a and _key(title) == t and (a in _key(who) or _key(first_artist(who)) in a):
+                for url in covers:
+                    try:
+                        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA}), timeout=6):
+                            return {"artist": who, "title": title, "album": album, "cover": url,
+                                    "facts": f"Poprvé vydáno {year} ({{ago:{year}}}) · Nahráno ve studiu {studio}"}
+                    except OSError:
+                        continue
+    return None
+
+
 def lookup(artist: str, song: str) -> dict | None:
     """{artist, title, album, cover} from Deezer, else iTunes; None if unsure."""
     song = bare_song(song)
+    known = by_hand(artist, song)
+    if known:
+        return known
     best, best_score = None, 0
     q = urllib.parse.quote(f"{first_artist(artist)} {song}")
     queries = [q]  # then without the words in brackets: the stream spells them its own way
@@ -2276,6 +2317,9 @@ class History:
                 self.db.execute("ALTER TABLE plays ADD COLUMN facts TEXT")  # first release, where ("": none)
             # videos' small stills from before 0.49.88: a better picture is looked for when the song is next listed
             self.db.execute("UPDATE plays SET cover = NULL WHERE cover LIKE '%/hqdefault.jpg'")
+            # (a sampler's name was taken for the artist, before 0.49.88)
+            self.db.execute("UPDATE plays SET artist = 'Alkehol', title = 'Skleničky', cover = NULL, facts = NULL "
+                            "WHERE artist = 'Rockové Vánoce' AND title = 'Alkehol - Skleničky'")
             if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:  # once: a song logged twice (the app
                 kept: dict = {}                                             # restarted during it) kept once
                 gone = []
@@ -2719,6 +2763,8 @@ def earliest_release(artist: str, song: str) -> str:
 def track_facts(artist: str, song: str, info: dict | None) -> str:
     """The song's line under the album: its first release and where it was recorded ('Poprvé vydáno 24. září
     1991 …'), else when its album came out; "" when nothing's known."""
+    if info and info.get("facts"):
+        return info["facts"]
     song = bare_song(song)
     # asked with the names the lookup found (the stream's may be misspelt: "PAVLOVS ´DOG")
     facts = song_facts(info["artist"], info["title"]) if info and not info.get("artist_photo") else ""
@@ -2774,14 +2820,14 @@ def square_cover(data: bytes | None) -> bytes | None:
     ff = shutil.which("ffmpeg") or os.path.join(DATA_DIR, "ffmpeg", "ffmpeg")
     if abs(w - h) <= max(w, h) * 0.03 or not os.access(ff, os.X_OK):
         return data
-    bars, side = "", min(w, h)
+    bars, side = "", h  # (a tall one whole at its own height, a wide one's middle square: the height either way)
     try:  # the picture without its black bars (a 4:3 video in a 16:9 still)
         out = subprocess.run([ff, "-i", "pipe:0", "-vf", "cropdetect=limit=24:round=2:skip=0", "-f", "null", "-"],
                              input=data, capture_output=True, timeout=30).stderr.decode("utf-8", "ignore")
         m = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", out)
         if m and int(m[-1][0]) > w * 0.3 and int(m[-1][1]) > h * 0.3:
             bars = "crop={}:{}:{}:{},".format(*m[-1])
-            side = min(int(m[-1][0]), int(m[-1][1]))
+            side = int(m[-1][1]) if h > w else min(int(m[-1][0]), int(m[-1][1]))
     except (OSError, subprocess.SubprocessError):
         pass
     # Its own resolution (at most COVER_PX): a small still stays small, so the enhancing sees it needs the AI

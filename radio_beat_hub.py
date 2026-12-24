@@ -33,7 +33,7 @@ BODY_MAX = 4 << 20  # a list of plays or song info at most
 PAGE = 2000  # rows per answer
 SAME = 1800  # s: the same song this close in time is the same play (as the app's History.SAME)
 COVER_HOSTS = re.compile(r"^https://([a-z0-9-]+\.)*(dzcdn\.net|mzstatic\.com|ytimg\.com|deezer\.com|"
-                         r"apple\.com|googleusercontent\.com|radiobeat\.cz|coverartarchive\.org)/", re.I)
+                         r"apple\.com|googleusercontent\.com|radiobeat\.cz|coverartarchive\.org|aukro\.cz|hvezda\.cz)/", re.I)
 LOG_MAX = 256 << 10  # bytes of a computer's log kept (its newest part); never served back over the internet
 SHOT_MAX = 12 << 20  # bytes of a window's picture at most
 LOGS_MAX = 40  # computers' logs at most (the oldest dropped)
