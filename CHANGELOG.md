@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.90** (2026-12-24) Titulky u skladby: Ren7000 vystupuje jako Ren7000 „Pan Mašinka“
+
 - **0.49.89** (2026-12-24) Album Rockové Vánoce (2009) má ostrý obal se sobem, rok a studio u patnácti svých písní, které žádná hudební služba nezná (Alkehol – Skleničky, Psychoradio, Doctor P.P. a další)
 
 - **0.49.88** (2026-12-24) Obaly jen v dobré kvalitě: malé náhledy z YouTube (480 bodů) se už nepoužívají, místo nich obal desky z Cover Art Archive, ostrý snímek z videa nebo fotka kapely, jinak logo rádia. „Rockové Vánoce - Alkehol - Skleničky“ se pozná jako Alkehol – Skleničky a samotná pomlčka v názvu se už neroztáhne na bílý obdélník

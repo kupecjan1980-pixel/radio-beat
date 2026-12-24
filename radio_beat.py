@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.89"
+APP_VERSION = "0.49.90"
 
 import collections
 import ctypes
@@ -7615,6 +7615,7 @@ def _hw_summary() -> dict:
 # (2026-12-22) the credits, like a film's (the user: who translated the names, who made the pictures, on which
 # computer, CPU, RAM and card): the computers by the names they go by at home; else by their CPU; else the host name
 PC_NICKNAMES = {"volta": "Volta", "ryzen7030pro": "Ren7000"}
+PC_STAGE = {"Ren7000": "Ren7000 „Pan Mašinka“"}  # the computers' stage names in the credits (the user, 24 Dec 2026)
 PC_BY_CPU = {"8700G": "DeskMini", "7950X3D": "XTX", "9950X3D": "5090", "E5-2699A": "Volta", "7730U": "Ren7000"}
 _ME: dict = {}
 
@@ -19746,11 +19747,12 @@ class Window(Adw.ApplicationWindow):
             if cast:
                 lab(head.upper(), 0.8, "credit-role", 14, line=True)
             for i, (c, did) in enumerate(cast):
-                name = c.get("svc") or c.get("pc") or "počítač"
+                pc = PC_STAGE.get(c.get("pc"), c.get("pc"))
+                name = c.get("svc") or pc or "počítač"
                 lab(name, 1.15, "credit-name", 8 if i else 0, line=True)
                 lab(f"({did})", 0.85, "credit-more")
                 if c.get("svc"):
-                    rest = [" · ".join(x for x in (c.get("sw"), c.get("pc") and f"zadal {c['pc']}") if x)]
+                    rest = [" · ".join(x for x in (c.get("sw"), pc and f"zadal {pc}") if x)]
                 else:
                     rest = [" · ".join(x for x in (c.get("cpu"), c.get("ram")) if x),
                             " · ".join(x for x in (c.get("gpu") and f"grafika {c['gpu']}", c.get("sw")) if x) or "procesor"]
