@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.82"
+APP_VERSION = "0.49.83"
 
 import collections
 import ctypes
@@ -17229,12 +17229,15 @@ class InfoStack(Gtk.Widget):
              ("Oswald", Pango.Weight.NORMAL, 13, 0.8), ("Oswald", Pango.Weight.NORMAL, 10.5, 1.0))
     GAP_IN, GAP_OUT = 0.04, 0.07  # between a part's lines, between the parts (of the width)
     STRETCH = 2.0  # at most this much taller than their font makes them, to fill the room's height
-    ROW_MAX = 1.6  # a row no taller than this many times its part's usual line height
+    ROW_MAX = 2.1  # a row no taller than this many times its part's usual line height
+    WIDEN, SPREAD = 1.4, 0.6  # a short row fills the width: letters at most this much wider, the rest gaps between them
+    # (at most this share of its height each: only a row of one or two letters stays narrower, in the middle)
+    LEAST = 0.085  # no row lower than this share of the width, if the room allows
 
     def __init__(self, **kw):
         super().__init__(**kw)
         self.key = None
-        self.lines = []  # [(layout, ink, y, alpha)]
+        self.lines = []  # [(layout, ink, y, alpha, x, widened)]
         self.beat = True
         self.sy = 1.0  # the lines' vertical stretch (filling the room's height)
         self.flash = 0.0  # a new or updated song: a bright glow fading out (like the labels' flash)
@@ -17250,13 +17253,15 @@ class InfoStack(Gtk.Widget):
         GLib.timeout_add(950, lambda: (anim_hold(False), False)[1])
         self.flash_anim.play()
 
-    def _lay(self, text: str, part: int, pt: float):
+    def _lay(self, text: str, part: int, pt: float, spread: float = 0.0):
         family, weight = self.PARTS[part][:2]
         lay = self.create_pango_layout(text)
         attrs = Pango.AttrList()
         attrs.insert(Pango.attr_family_new(family if self.beat else "Sans"))
         attrs.insert(Pango.attr_weight_new(weight if self.beat else Pango.Weight.BOLD if part < 2 else weight))
         attrs.insert(Pango.attr_size_new(int(pt * Pango.SCALE)))
+        if spread:
+            attrs.insert(Pango.attr_letter_spacing_new(int(spread * Pango.SCALE)))
         lay.set_attributes(attrs)
         return lay, lay.get_pixel_extents()[0]
 
@@ -17283,8 +17288,9 @@ class InfoStack(Gtk.Widget):
             return res
         return go(0, n)[1]
 
-    def _part_lines(self, text: str, part: int, w: float, target: float) -> list:
-        """A part's text in lines as wide as `w`, as many as bring each line's height nearest `target`."""
+    def _part_lines(self, text: str, part: int, w: float, target: float, least: float = 0.0) -> list:
+        """A part's text in lines as wide as `w`, as many as bring each line's height nearest `target`;
+        none lower than `least` (a long line is broken in two rather than made tiny beside the others)."""
         words = text.split()
         if not words:
             return []
@@ -17298,7 +17304,10 @@ class InfoStack(Gtk.Widget):
             for row in rows:
                 ink = self._lay(row, part, 100)[1]
                 hs.append(100 * w / max(1, ink.width) * ink.height / 100)
-            err = sum(abs(h - target) for h in hs) / len(hs)
+            # (as ratios, too small counting more than too big)
+            err = sum(math.log(h / target) if h > target else 1.5 * math.log(target / max(h, 0.01)) for h in hs) / len(hs)
+            if min(hs) < least:
+                err += 100 * (least - min(hs)) / least + 100
             if best is None or err < best[0]:
                 best = (err, rows)
         return best[1]
@@ -17313,13 +17322,15 @@ class InfoStack(Gtk.Widget):
         texts = [t.upper() if i == 1 and beat else t for i, t in enumerate(texts)]
         gin, gout = w * self.GAP_IN, w * self.GAP_OUT
 
+        least = w * self.LEAST
+
         def build(scale: float, shrink: float = 1.0):
             out, y = [], 0.0
             for part, text in enumerate(texts):
                 # the track info's parts ("Poprvé vydáno …", "Nahráno v …") each from a line of its own, without
                 # the dot between them
                 segs = [x.strip() for x in text.split(" · ")] if part == 3 else [text]
-                rows = [row for seg in segs if seg for row in self._part_lines(seg, part, w, self.PARTS[part][2] * scale)]
+                rows = [row for seg in segs if seg for row in self._part_lines(seg, part, w, self.PARTS[part][2] * scale, least)]
                 if not rows:
                     continue
                 if out:
@@ -17328,19 +17339,29 @@ class InfoStack(Gtk.Widget):
                     lay, ink = self._lay(row, part, 100)
                     pt = 100 * w * shrink / max(1, ink.width) * 0.98
                     # a short row ("1", "Help!") as wide as the room would be a giant: no taller than a bit
-                    # over its part's usual line (as the clock's one-digit day), narrower instead
+                    # over its part's usual line (as the clock's one-digit day), widened to the full width instead
                     cap = self.PARTS[part][2] * scale * shrink * self.ROW_MAX
                     capped = pt > 100 * cap / max(1, ink.height)
                     pt = min(pt, 100 * cap / max(1, ink.height))
                     lay, ink = self._lay(row, part, pt)
-                    x = (w - ink.width) / 2 if capped else 0.0  # (a capped one in the middle)
-                    out.append((lay, ink, y, self.PARTS[part][3], x))
+                    sx = 1.0
+                    if capped and ink.width:
+                        full = w * shrink * 0.98
+                        sx = min(self.WIDEN, full / ink.width)
+                        if len(row) > 1 and ink.width * sx < full - 1:
+                            gap = (full / sx - ink.width) / (len(row) - 1)
+                            lay, ink = self._lay(row, part, pt, min(gap, self.SPREAD * ink.height))
+                    x = max(0.0, (w - ink.width * sx) / 2) if capped else 0.0  # (one still narrower: in the middle)
+                    out.append((lay, ink, y, self.PARTS[part][3], x, sx))
                     y += ink.height + gin
             return out, y - gin if out else 0.0
 
         # the biggest size whose lines fit the height (each line as wide as the room)
         lo, hi = 0.3, 12.0
         lines, tall = build(lo)
+        if tall > h:  # (a long name in a low window: tiny lines after all)
+            least = 0.0
+            lines, tall = build(lo)
         for _ in range(14):
             mid = (lo + hi) / 2
             cand, t = build(mid)
@@ -17372,10 +17393,10 @@ class InfoStack(Gtk.Widget):
                 glow.color, glow.dx, glow.dy, glow.radius = _rgba(255, 255, 255, a * self.flash), 0, 0, radius
                 shadows.append(glow)
         snap.push_shadow(shadows)
-        for lay, ink, y, alpha, x in self.lines:
+        for lay, ink, y, alpha, x, sx in self.lines:
             snap.save()
             snap.translate(Graphene.Point().init(x, y * self.sy))
-            snap.scale(1.0, self.sy)
+            snap.scale(sx, self.sy)
             snap.translate(Graphene.Point().init(-ink.x, -ink.y))
             snap.append_layout(lay, _rgba(255, 255, 255, alpha))
             snap.restore()
