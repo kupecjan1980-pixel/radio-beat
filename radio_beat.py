@@ -16,7 +16,7 @@ icon.
 # The version, as in Handheld Control: 0.MINOR.PATCH, the patch one up with every change pushed, the minor one up
 # (patch back to 0) with a bigger new feature; each a git tag vX.Y.Z (and a GitHub release). Every earlier commit
 # numbered the same way afterwards (CHANGELOG.md).
-APP_VERSION = "0.49.81"
+APP_VERSION = "0.49.82"
 
 import collections
 import ctypes
@@ -750,7 +750,8 @@ def norm(s: str) -> str:
 
 def bare_song(song: str) -> str:
     """'Green Onions 1962', 'Green Onions (1962)' → 'Green Onions': the stream's year after the name isn't in
-    the song's name ('1999' stays: nothing would be left)."""
+    the song's name ('1999' stays: nothing would be left). Nor is the station's own mark 'PH' ('VIDEOS PH')."""
+    song = re.sub(r"(?<=\S)\s+PH\s*$", "", song)
     return re.sub(r"\s*[(\[]?\b(19[3-9]\d|20[0-3]\d)[)\]]?\s*$", "", song).strip() or song
 
 
@@ -894,18 +895,23 @@ def lookup(artist: str, song: str) -> dict | None:
     song = bare_song(song)
     best, best_score = None, 0
     q = urllib.parse.quote(f"{first_artist(artist)} {song}")
-    try:
-        for x in _json(f"https://api.deezer.com/search?q={q}&limit=10").get("data", []):
-            sc = _score(artist, song, x["artist"]["name"], x["title"])
-            if sc > best_score:
-                best_score = sc
-                best = {"artist": x["artist"]["name"], "title": x["title"],
-                        "album": x["album"]["title"], "cover": (x["album"].get("cover_xl") or "").replace("/1000x1000-", "/1200x1200-") or None,
-                        "deezer_album": x["album"].get("id")}
-    except (OSError, ValueError, KeyError):
-        pass
-    if best_score >= 4:
-        return best
+    queries = [q]  # then without the words in brackets: the stream spells them its own way
+    plain = re.sub(r"\s*[(\[].*?[)\]]\s*", " ", song).strip()  # ("(You Ought To Be In The) Videos" = "(You Oughta Be in The) Videos")
+    if plain and plain != song:
+        queries.append(urllib.parse.quote(f"{first_artist(artist)} {plain}"))
+    for q in queries:
+        try:
+            for x in _json(f"https://api.deezer.com/search?q={q}&limit=10").get("data", []):
+                sc = _score(artist, song, x["artist"]["name"], x["title"])
+                if sc > best_score:
+                    best_score = sc
+                    best = {"artist": x["artist"]["name"], "title": x["title"],
+                            "album": x["album"]["title"], "cover": (x["album"].get("cover_xl") or "").replace("/1000x1000-", "/1200x1200-") or None,
+                            "deezer_album": x["album"].get("id")}
+        except (OSError, ValueError, KeyError):
+            pass
+        if best_score >= 4:
+            return best
     try:
         for x in _json(f"https://itunes.apple.com/search?term={q}&entity=song&limit=10").get("results", []):
             sc = _score(artist, song, x["artistName"], x["trackName"])
