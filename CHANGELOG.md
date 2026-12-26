@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.95** (2026-12-26) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 4 nových písní, alb a kapel z historie dostalo český překlad, 7 překlad nepotřebuje
+
 - **0.49.94** (2026-12-25) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 7 nových písní, alb a kapel z historie dostalo český překlad, 2 překlad nepotřebuje
 
 - **0.49.93** (2026-12-24) Server Rádia Beat: obrázky dělají dvě grafické karty najednou (Radeon VII a TITAN V) ze společné fronty; TITAN V je nechá druhé kartě, když počítá video nebo fotky
