@@ -4,6 +4,8 @@
 
 ## 0.49 — Windows
 
+- **0.49.98** (2026-12-29) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 51 nových písní, alb a kapel z historie dostalo český překlad, 4 překlad nepotřebuje
+
 - **0.49.97** (2026-12-28) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 32 nových písní, alb a kapel z historie dostalo český překlad, 9 překlad nepotřebuje
 
 - **0.49.96** (2026-12-27) Automaticky přeložené názvy (Claude, když DeepL i bezplatná služba nestačí): 19 nových písní, alb a kapel z historie dostalo český překlad, 11 překlad nepotřebuje
